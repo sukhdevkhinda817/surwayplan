@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout — SurwayPlan</title>
+<meta name="description" content="Subscribe to SurwayPlan.">
+<link rel="stylesheet" href="style.css">
+<script src="account.js"></script>
+</head>
+<body data-test-notice>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
+  <nav class="links"><a href="index.html#features">Features</a><a href="pricing.html">Pricing</a><a href="tool.html">Web tool</a><a href="tour/index.html?sample">3D tour</a><a href="faqs.html">FAQs</a><a href="contact.html">Contact</a><span data-account-links></span></nav>
+</div></header>
+
+<main class="wrap pay">
+  <form class="panel" id="form" novalidate>
+    <h1>Payment</h1>
+    <p class="sub">Test mode. Use the card <b>4242 4242 4242 4242</b>, any future expiry date and any 3 digits. Do not enter a real card: it will be refused.</p>
+    <label>Name on card<input id="cardName" autocomplete="off" required></label>
+    <label>Card number<input id="number" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" maxlength="23" required></label>
+    <div class="two">
+      <label>Expiry<input id="expiry" inputmode="numeric" autocomplete="off" placeholder="MM/YY" maxlength="7" required></label>
+      <label>Security code<input id="cvc" inputmode="numeric" autocomplete="off" placeholder="123" maxlength="4" required></label>
+    </div>
+    <label class="tick"><input id="agree" type="checkbox"> <span>I agree that my plan starts straight away and renews until I cancel. See <a href="legal.html#refunds" target="_blank">refunds and cancelling</a>.</span></label>
+    <p id="msg" class="msg" role="alert"></p>
+    <button class="btn wide" id="payBtn">Pay</button>
+  </form>
+  <aside class="panel summary">
+    <h2>Your order</h2>
+    <div class="billing small" role="group" aria-label="Billing period"><button type="button" id="byMonth">Monthly</button><button type="button" id="byYear">Yearly</button></div>
+    <dl>
+      <dt>Plan</dt><dd id="sPlan"></dd>
+      <dt>Billed</dt><dd id="sPeriod"></dd>
+      <dt>Renews</dt><dd id="sRenews"></dd>
+      <dt class="total">Total today</dt><dd class="total" id="sTotal"></dd>
+    </dl>
+    <p class="fine">Signed in as <span id="who"></span>. <a href="pricing.html">Change plan</a></p>
+  </aside>
+  <div class="panel done" id="done" hidden>
+    <div class="ok">✓</div>
+    <h1>You are subscribed</h1>
+    <p id="doneText"></p>
+    <p style="margin-top:18px"><a class="btn" href="tool.html">Open the web tool</a> <a class="btn ghost" href="account.html">Go to your account</a></p>
+  </div>
+</main>
+
+<footer><div class="wrap foot">
+  <div><strong>SurwayPlan</strong><br>Measured surveys from an iPhone LiDAR scan.<br>Part of <a href="https://www.surway.co.uk">Surway</a>, a trading name of North Home Design Ltd, company no. 15124123.</div>
+  <div><a href="pricing.html">Pricing</a><br><a href="faqs.html">FAQs</a><br><a href="contact.html">Contact</a></div>
+  <div><a href="legal.html#terms">Terms</a><br><a href="legal.html#privacy">Privacy</a><br><a href="legal.html#refunds">Refunds and cancelling</a></div>
+</div></footer>
+<script>
+const A = SurwayAccount, $ = (id) => document.getElementById(id);
+const next = new URLSearchParams(location.search).get("next");
+const safeNext = next && /^[a-z0-9-]+\.html(\?[a-z0-9=&_-]*)?$/i.test(next) ? next : null;
+function say(id, text, good) { const el = $(id); el.textContent = text || ""; el.className = "msg" + (text ? (good ? " good" : " bad") : ""); }
+function busy(form, on) { form.querySelectorAll("button").forEach((b) => (b.disabled = on)); }
+
+const q = new URLSearchParams(location.search);
+const plan = A.PLANS[q.get("plan")] && q.get("plan") !== "free" ? q.get("plan") : "pro";
+let period = q.get("period") === "year" ? "year" : "month";
+const user = A.current();
+if (!user) location.replace("login.html?next=" + encodeURIComponent("checkout.html?plan=" + plan + "&period=" + period));
+function show() {
+  const price = A.PLANS[plan][period], d = new Date();
+  if (period === "year") d.setFullYear(d.getFullYear() + 1); else d.setMonth(d.getMonth() + 1);
+  $("sPlan").textContent = "SurwayPlan " + A.PLANS[plan].name;
+  $("sPeriod").textContent = period === "year" ? "Once a year" : "Once a month";
+  $("sRenews").textContent = A.date(d);
+  $("sTotal").textContent = A.money(price);
+  $("payBtn").textContent = "Pay " + A.money(price);
+  $("byMonth").classList.toggle("on", period === "month"); $("byYear").classList.toggle("on", period === "year");
+}
+$("byMonth").onclick = () => { period = "month"; show(); };
+$("byYear").onclick = () => { period = "year"; show(); };
+if (user) { $("who").textContent = user.email; $("cardName").value = user.name; }
+show();
+$("number").oninput = (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 19).replace(/(.{4})(?=.)/g, "$1 "); };
+$("expiry").oninput = (e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + "/" + d.slice(2) : d; };
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$("agree").checked) return say("msg", "Tick the box to agree before paying.");
+  say("msg", ""); busy(e.target, true); $("payBtn").textContent = "Taking payment…";
+  try {
+    const paid = await A.subscribe(plan, period, { name: $("cardName").value, number: $("number").value, expiry: $("expiry").value, cvc: $("cvc").value });
+    e.target.hidden = true; document.querySelector(".summary").hidden = true; $("done").hidden = false;
+    $("doneText").textContent = "Test payment " + paid.id + " of " + A.money(paid.amount) + " for SurwayPlan " + A.PLANS[plan].name + ". No real money was taken. Downloads are now unlocked in the web tool.";
+  } catch (err) { say("msg", err.message); busy(e.target, false); show(); }
+};
+</script>
+</body>
+</html>

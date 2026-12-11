@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your account — SurwayPlan</title>
+<meta name="description" content="Manage your SurwayPlan plan, details and payments.">
+<link rel="stylesheet" href="style.css">
+<script src="account.js"></script>
+</head>
+<body data-test-notice>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
+  <nav class="links"><a href="index.html#features">Features</a><a href="pricing.html">Pricing</a><a href="tool.html">Web tool</a><a href="tour/index.html?sample">3D tour</a><a href="faqs.html">FAQs</a><a href="contact.html">Contact</a><span data-account-links></span></nav>
+</div></header>
+
+<main class="wrap account" id="main" hidden>
+  <div class="acct-head"><div><h1 id="hello"></h1><p class="sub" id="email"></p></div><button class="btn ghost" id="logout">Log out</button></div>
+  <p id="welcome" class="msg good" hidden>Your account is ready and your 14-day Pro trial has started.</p>
+
+  <section class="panel">
+    <h2>Your plan</h2>
+    <p class="planline"><b id="planName"></b> <span id="planState"></span></p>
+    <p id="planNote" class="sub"></p>
+    <div class="row" id="planActions"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Use SurwayPlan</h2>
+    <div class="row"><a class="btn" href="tool.html">Open the web tool</a><a class="btn ghost" href="tour/index.html?sample">3D tour</a></div>
+    <p class="sub" style="margin-top:12px">The iPhone app is in private testing. It will appear here to download when it is released.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Your details</h2>
+    <form id="profile" novalidate>
+      <div class="two"><label>Your name<input id="name" autocomplete="name"></label><label>Company <span class="opt">optional</span><input id="company" autocomplete="organization"></label></div>
+      <p id="profileMsg" class="msg" role="status"></p>
+      <button class="btn small">Save details</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Payments</h2>
+    <p id="noPayments" class="sub">No payments yet.</p>
+    <table class="files" id="payments" hidden><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>Card</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>Password</h2>
+    <form id="pw" novalidate>
+      <div class="two"><label>Current password<input id="oldPw" type="password" autocomplete="current-password"></label><label>New password<input id="newPw" type="password" autocomplete="new-password"></label></div>
+      <p id="pwMsg" class="msg" role="status"></p>
+      <button class="btn small">Change password</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Delete account</h2>
+    <p class="sub">This removes your account, plan and payment history from this browser. It cannot be undone.</p>
+    <form id="del" novalidate>
+      <label style="max-width:320px">Your password<input id="delPw" type="password" autocomplete="current-password"></label>
+      <p id="delMsg" class="msg" role="alert"></p>
+      <button class="btn small danger">Delete my account</button>
+    </form>
+  </section>
+</main>
+
+<dialog id="receipt"><div class="receipt" id="receiptBody"></div><div class="row" style="margin-top:18px"><button class="btn small" onclick="window.print()">Print</button><button class="btn ghost small" onclick="document.getElementById('receipt').close()">Close</button></div></dialog>
+
+<footer><div class="wrap foot">
+  <div><strong>SurwayPlan</strong><br>Measured surveys from an iPhone LiDAR scan.<br>Part of <a href="https://www.surway.co.uk">Surway</a>, a trading name of North Home Design Ltd, company no. 15124123.</div>
+  <div><a href="pricing.html">Pricing</a><br><a href="faqs.html">FAQs</a><br><a href="contact.html">Contact</a></div>
+  <div><a href="legal.html#terms">Terms</a><br><a href="legal.html#privacy">Privacy</a><br><a href="legal.html#refunds">Refunds and cancelling</a></div>
+</div></footer>
+<script>
+const A = SurwayAccount, $ = (id) => document.getElementById(id);
+const next = new URLSearchParams(location.search).get("next");
+const safeNext = next && /^[a-z0-9-]+\.html(\?[a-z0-9=&_-]*)?$/i.test(next) ? next : null;
+function say(id, text, good) { const el = $(id); el.textContent = text || ""; el.className = "msg" + (text ? (good ? " good" : " bad") : ""); }
+function busy(form, on) { form.querySelectorAll("button").forEach((b) => (b.disabled = on)); }
+
+if (!A.current()) location.replace("login.html?next=account.html");
+else {
+  $("main").hidden = false;
+  if (new URLSearchParams(location.search).has("welcome")) $("welcome").hidden = false;
+  render();
+}
+function render() {
+  const u = A.current(), s = A.standing(u);
+  $("hello").textContent = "Hello, " + u.name.split(" ")[0];
+  $("email").textContent = u.email + (u.company ? " · " + u.company : "");
+  $("name").value = u.name; $("company").value = u.company || "";
+  const act = $("planActions"); act.innerHTML = "";
+  const link = (text, href, ghost) => { const a = document.createElement("a"); a.className = "btn small" + (ghost ? " ghost" : ""); a.textContent = text; a.href = href; act.append(a); };
+  const button = (text, fn) => { const b = document.createElement("button"); b.className = "btn small ghost"; b.textContent = text; b.onclick = fn; act.append(b); };
+  $("planName").textContent = "SurwayPlan " + s.name;
+  if (s.paid) {
+    $("planState").textContent = A.money(s.price) + (s.period === "year" ? " a year" : " a month") + ", card ending " + s.last4;
+    if (s.cancelled) {
+      $("planNote").textContent = "Cancelled. You keep " + s.name + " until " + A.date(s.renews) + ", then move to Free. You will not be charged again.";
+      button("Keep my plan", () => { A.resume(); render(); });
+    } else {
+      $("planNote").textContent = "Renews on " + A.date(s.renews) + ".";
+      link("Change plan", "pricing.html", true);
+      button("Cancel plan", () => { if (confirm("Cancel your plan? You keep it until " + A.date(s.renews) + " and will not be charged again.")) { A.cancel(); render(); } });
+    }
+  } else if (s.trial) {
+    $("planState").textContent = s.daysLeft + (s.daysLeft === 1 ? " day" : " days") + " left";
+    $("planNote").textContent = "Your free trial ends on " + A.date(s.trialEnds) + ". Subscribe to keep downloads after that.";
+    link("Subscribe", "pricing.html");
+  } else {
+    $("planState").textContent = "";
+    $("planNote").textContent = (s.trialOver ? "Your free trial has ended. " : "") + "You can use the web tool on screen. Subscribe to download plans, DXF files and 3D models.";
+    link("See plans", "pricing.html");
+  }
+  const rows = $("payments").querySelector("tbody"); rows.innerHTML = "";
+  const list = u.payments || [];
+  $("payments").hidden = !list.length; $("noPayments").hidden = !!list.length;
+  list.forEach((p) => {
+    const tr = document.createElement("tr");
+    [A.date(p.date), "SurwayPlan " + A.PLANS[p.plan].name + (p.period === "year" ? ", yearly" : ", monthly"), A.money(p.amount), "•••• " + p.last4].forEach((t) => { const td = document.createElement("td"); td.textContent = t; tr.append(td); });
+    const td = document.createElement("td"), b = document.createElement("button");
+    b.className = "btn ghost small"; b.textContent = "Receipt"; b.onclick = () => receipt(u, p); td.append(b); tr.append(td); rows.append(tr);
+  });
+}
+function receipt(u, p) {
+  const e = A.esc;
+  $("receiptBody").innerHTML = '<p class="stamp">TEST MODE: not a real payment</p><h2>Receipt</h2>' +
+    "<p>SurwayPlan, part of Surway (North Home Design Ltd, company no. 15124123)</p><dl>" +
+    "<dt>Receipt no.</dt><dd>" + e(p.id) + "</dd><dt>Date</dt><dd>" + e(A.date(p.date)) + "</dd>" +
+    "<dt>Billed to</dt><dd>" + e(u.name) + (u.company ? ", " + e(u.company) : "") + "<br>" + e(u.email) + "</dd>" +
+    "<dt>For</dt><dd>SurwayPlan " + e(A.PLANS[p.plan].name) + (p.period === "year" ? ", one year" : ", one month") + "</dd>" +
+    "<dt>Paid with</dt><dd>Card ending " + e(p.last4) + "</dd><dt class='total'>Total</dt><dd class='total'>" + e(A.money(p.amount)) + "</dd></dl>";
+  $("receipt").showModal();
+}
+$("logout").onclick = () => { A.logOut(); location.href = "index.html"; };
+$("profile").onsubmit = (e) => { e.preventDefault(); try { A.updateProfile({ name: $("name").value, company: $("company").value }); render(); say("profileMsg", "Saved.", true); } catch (err) { say("profileMsg", err.message); } };
+$("pw").onsubmit = async (e) => { e.preventDefault(); try { await A.changePassword($("oldPw").value, $("newPw").value); e.target.reset(); say("pwMsg", "Password changed.", true); } catch (err) { say("pwMsg", err.message); } };
+$("del").onsubmit = async (e) => { e.preventDefault(); if (!confirm("Delete your account for good?")) return; try { await A.deleteAccount($("delPw").value); location.href = "index.html"; } catch (err) { say("delMsg", err.message); } };
+</script>
+</body>
+</html>

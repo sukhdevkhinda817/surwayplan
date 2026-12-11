@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact — SurwayPlan</title>
+<meta name="description" content="Get in touch with the SurwayPlan team.">
+<link rel="stylesheet" href="style.css">
+<script src="account.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
+  <nav class="links"><a href="index.html#features">Features</a><a href="pricing.html">Pricing</a><a href="tool.html">Web tool</a><a href="tour/index.html?sample">3D tour</a><a href="faqs.html">FAQs</a><a href="contact.html">Contact</a><span data-account-links></span></nav>
+</div></header>
+
+<section class="hero slim"><div class="wrap center"><div class="eyebrow">Contact</div><h1>Get in touch</h1><p class="lede">We reply within one working day, Monday to Friday.</p></div></section>
+<section class="tight"><div class="wrap pay">
+  <form class="panel" id="form" novalidate>
+    <label>Your name<input id="name" autocomplete="name" required></label>
+    <label>What is it about?<select id="topic"><option>A question before subscribing</option><option>Help with my account or payment</option><option>Help with a scan or a plan</option><option>The iPhone app</option><option>Something else</option></select></label>
+    <label>Message<textarea id="message" rows="6" required></textarea><small>Please do not send card details or passwords.</small></label>
+    <p id="msg" class="msg" role="alert"></p>
+    <button class="btn wide">Write the email</button>
+    <p class="sub" style="margin-top:12px">This opens your own email app with the message filled in, ready to send.</p>
+  </form>
+  <aside class="panel summary">
+    <h2>Other ways</h2>
+    <p>Email <a href="mailto:info@surway.co.uk">info@surway.co.uk</a></p>
+    <p style="margin-top:10px">Looking for existing house plans or a new measured survey? Visit <a href="https://www.surway.co.uk">surway.co.uk</a>.</p>
+    <p style="margin-top:10px">Most answers are in the <a href="faqs.html">FAQs</a>.</p>
+  </aside>
+</div></section>
+
+<footer><div class="wrap foot">
+  <div><strong>SurwayPlan</strong><br>Measured surveys from an iPhone LiDAR scan.<br>Part of <a href="https://www.surway.co.uk">Surway</a>, a trading name of North Home Design Ltd, company no. 15124123.</div>
+  <div><a href="pricing.html">Pricing</a><br><a href="faqs.html">FAQs</a><br><a href="contact.html">Contact</a></div>
+  <div><a href="legal.html#terms">Terms</a><br><a href="legal.html#privacy">Privacy</a><br><a href="legal.html#refunds">Refunds and cancelling</a></div>
+</div></footer>
+<script>
+const $ = (id) => document.getElementById(id);
+const user = SurwayAccount.current(); if (user) $("name").value = user.name;
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  const name = $("name").value.trim(), message = $("message").value.trim(), msg = $("msg");
+  if (!name || !message) { msg.textContent = "Enter your name and a message."; msg.className = "msg bad"; return; }
+  msg.textContent = "Your email app should now be open. Press send there."; msg.className = "msg good";
+  location.href = "mailto:info@surway.co.uk?subject=" + encodeURIComponent("SurwayPlan: " + $("topic").value) + "&body=" + encodeURIComponent(message + "\n\n" + name);
+};
+</script>
+</body>
+</html>

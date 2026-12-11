@@ -6,11 +6,12 @@
 <title>Scan to plan — SurwayPlan</title>
 <meta name="description" content="Turn a LiDAR point cloud into a squared floor plan, height slices and a traced DXF in your browser.">
 <link rel="stylesheet" href="style.css">
+<script src="account.js"></script>
 </head>
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
-  <nav class="links"><a href="index.html#features">Features</a><a href="index.html#how">How it works</a><a href="index.html#files">Files</a><a class="btn small" href="tool.html">Scan to plan</a></nav>
+  <nav class="links"><a href="index.html#features">Features</a><a href="index.html#how">How it works</a><a href="index.html#files">Files</a><a href="pricing.html">Pricing</a><span data-account-links></span></nav>
 </div></header>
 
 <main class="tool">
@@ -57,6 +58,11 @@
     </div>
   </section>
 </main>
+<dialog id="upsell">
+  <h2>Download with Pro</h2>
+  <p id="upsellText" style="margin-top:10px"></p>
+  <div class="row" style="margin-top:20px"><a class="btn" id="upsellGo" href="signup.html"></a><a class="btn ghost" id="upsellLogin" href="login.html?next=tool.html">Log in</a><button class="btn ghost" onclick="document.getElementById('upsell').close()">Not now</button></div>
+</dialog>
 
 <script src="engine.js"></script>
 <script>
@@ -213,17 +219,31 @@ canvas.addEventListener("wheel", e => {
 
 // ---------- Downloads ----------
 function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+// Downloads are part of Pro and Team (and the free trial). Everything on screen stays free.
+function mayDownload() {
+  if (SurwayAccount.can("export")) return true;
+  const s = SurwayAccount.standing();
+  $("upsellText").textContent = s.signedIn
+    ? "Downloads are part of Pro and Team. Subscribe to save this plan, the DXF and the 3D model."
+    : "Downloads are part of Pro and Team. Start a 14-day free trial, no card needed, to save this plan, the DXF and the 3D model.";
+  $("upsellGo").textContent = s.signedIn ? "See plans" : "Start free trial";
+  $("upsellGo").href = s.signedIn ? "pricing.html" : "signup.html?next=tool.html";
+  $("upsellLogin").hidden = s.signedIn;
+  $("upsell").showModal();
+  return false;
+}
 $("png").onclick = () => {
+  if (!mayDownload()) return;
   const k = Math.max(1, Math.min(5, Math.floor(3000 / Math.max(plan.w, plan.h))));
   const c = document.createElement("canvas"); c.width = plan.w * k; c.height = plan.h * k;
   const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
   paint(g, { x: 0, y: 0, w: c.width, h: c.height }, "plan", k);
   c.toBlob(b => save(b, baseName + " - scan plan.png"), "image/png");
 };
-$("dxf").onclick = () => save(new Blob([SurwayEngine.dxf(plan)], { type: "application/dxf" }), baseName + " - scan trace.dxf");
+$("dxf").onclick = () => mayDownload() && save(new Blob([SurwayEngine.dxf(plan)], { type: "application/dxf" }), baseName + " - scan trace.dxf");
 // ---------- 3D viewer (SuperSplat, running from this site) ----------
 function splatBlob() { return new Blob([SurwayEngine.splatPLY(cloudNow, { yUp: $("yup").checked })], { type: "application/octet-stream" }); }
-$("splat").onclick = () => save(splatBlob(), baseName + " - 3D model.ply");
+$("splat").onclick = () => mayDownload() && save(splatBlob(), baseName + " - 3D model.ply");
 $("view3d").onclick = () => {
   setStatus("Preparing the 3D model…");
   setTimeout(() => {

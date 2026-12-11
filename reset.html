@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reset your password — SurwayPlan</title>
+<meta name="description" content="Set a new password for your SurwayPlan account.">
+<link rel="stylesheet" href="style.css">
+<script src="account.js"></script>
+</head>
+<body data-test-notice>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
+  <nav class="links"><a href="index.html#features">Features</a><a href="pricing.html">Pricing</a><a href="tool.html">Web tool</a><a href="tour/index.html?sample">3D tour</a><a href="faqs.html">FAQs</a><a href="contact.html">Contact</a><span data-account-links></span></nav>
+</div></header>
+
+<main class="narrow">
+  <form class="panel" id="form" novalidate>
+    <h1>Reset your password</h1>
+    <p class="sub">In test mode there is no email step: enter your email and choose a new password. When the site is live, a reset link will be emailed instead.</p>
+    <label>Email<input id="email" type="email" autocomplete="email" required></label>
+    <label>New password<input id="password" type="password" autocomplete="new-password" minlength="8" required><small>At least 8 characters.</small></label>
+    <p id="msg" class="msg" role="alert"></p>
+    <button class="btn wide">Change password</button>
+    <p class="sub" style="margin-top:14px"><a href="login.html">Back to log in</a></p>
+  </form>
+</main>
+
+<footer><div class="wrap foot">
+  <div><strong>SurwayPlan</strong><br>Measured surveys from an iPhone LiDAR scan.<br>Part of <a href="https://www.surway.co.uk">Surway</a>, a trading name of North Home Design Ltd, company no. 15124123.</div>
+  <div><a href="pricing.html">Pricing</a><br><a href="faqs.html">FAQs</a><br><a href="contact.html">Contact</a></div>
+  <div><a href="legal.html#terms">Terms</a><br><a href="legal.html#privacy">Privacy</a><br><a href="legal.html#refunds">Refunds and cancelling</a></div>
+</div></footer>
+<script>
+const A = SurwayAccount, $ = (id) => document.getElementById(id);
+const next = new URLSearchParams(location.search).get("next");
+const safeNext = next && /^[a-z0-9-]+\.html(\?[a-z0-9=&_-]*)?$/i.test(next) ? next : null;
+function say(id, text, good) { const el = $(id); el.textContent = text || ""; el.className = "msg" + (text ? (good ? " good" : " bad") : ""); }
+function busy(form, on) { form.querySelectorAll("button").forEach((b) => (b.disabled = on)); }
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  try { await A.resetPassword($("email").value, $("password").value); location.href = "login.html?reset"; }
+  catch (err) { say("msg", err.message); }
+};
+</script>
+</body>
+</html>

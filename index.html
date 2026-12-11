@@ -6,11 +6,12 @@
 <title>SurwayPlan — measured floor plans from an iPhone LiDAR scan</title>
 <meta name="description" content="Walk a property with an iPhone and leave with a measured floor plan, CAD files, a point cloud and a brochure. SurwayPlan turns LiDAR scans into survey drawings.">
 <link rel="stylesheet" href="style.css">
+<script src="account.js"></script>
 </head>
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
-  <nav class="links"><a href="#features">Features</a><a href="#photos">Photos</a><a href="#how">How it works</a><a href="#files">Files</a><a href="#web">Web tool</a><a href="tour/index.html?sample">3D tour</a><a class="btn small" href="tool.html">Scan to plan</a></nav>
+  <nav class="links"><a href="#features">Features</a><a href="#photos">Photos</a><a href="#how">How it works</a><a href="#files">Files</a><a href="#web">Web tool</a><a href="tour/index.html?sample">3D tour</a><a href="pricing.html">Pricing</a><span data-account-links></span></nav>
 </div></header>
 
 <section class="hero"><div class="wrap">
@@ -20,7 +21,7 @@
     <p class="lede">SurwayPlan turns a walk-round with an iPhone Pro into a measured floor plan, CAD files, a point cloud and a client-ready brochure, before you are back at the office.</p>
     <div class="cta">
       <a class="btn" href="tool.html#sample">Try scan to plan in your browser</a>
-      <a class="btn ghost" href="#features">See what it does</a>
+      <a class="btn ghost" href="pricing.html">See plans and prices</a>
     </div>
     <p class="fine">The iPhone app is in private testing. The web tool works now, with your own point cloud or a sample.</p>
   </div>
@@ -155,7 +156,11 @@
   <p class="lede">SurwayPlan needs an iPhone or iPad with a LiDAR scanner (Pro models from iPhone 12 Pro). Scans are typically accurate to about ±30 mm, so check critical dimensions on site before ordering or building. Everything is stored on your device.</p>
 </div></section>
 
-<footer><div class="wrap"><span>SurwayPlan</span><span>Measured surveys from an iPhone LiDAR scan</span><span>3D viewer and tour built on <a href="https://github.com/playcanvas/supersplat">SuperSplat</a> and <a href="https://github.com/playcanvas/react">PlayCanvas React</a> (MIT licence)</span></div></footer>
+<footer><div class="wrap foot">
+  <div><strong>SurwayPlan</strong><br>Measured surveys from an iPhone LiDAR scan.<br>Part of <a href="https://www.surway.co.uk">Surway</a>, a trading name of North Home Design Ltd, company no. 15124123.<br>3D viewer and tour built on <a href="https://github.com/playcanvas/supersplat">SuperSplat</a> and <a href="https://github.com/playcanvas/react">PlayCanvas React</a> (MIT licence).</div>
+  <div><a href="pricing.html">Pricing</a><br><a href="faqs.html">FAQs</a><br><a href="contact.html">Contact</a></div>
+  <div><a href="legal.html#terms">Terms</a><br><a href="legal.html#privacy">Privacy</a><br><a href="legal.html#refunds">Refunds and cancelling</a></div>
+</div></footer>
 <script>
   const compare = document.getElementById("compare");
   compare.querySelector("input").addEventListener("input", e => compare.style.setProperty("--cut", e.target.value + "%"));

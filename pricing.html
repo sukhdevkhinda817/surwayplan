@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pricing — SurwayPlan</title>
+<meta name="description" content="SurwayPlan plans and prices: free web tool, Pro for a working surveyor, Team for a practice.">
+<link rel="stylesheet" href="style.css">
+<script src="account.js"></script>
+</head>
+<body data-test-notice>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
+  <nav class="links"><a href="index.html#features">Features</a><a href="pricing.html">Pricing</a><a href="tool.html">Web tool</a><a href="tour/index.html?sample">3D tour</a><a href="faqs.html">FAQs</a><a href="contact.html">Contact</a><span data-account-links></span></nav>
+</div></header>
+
+<section class="hero slim"><div class="wrap center">
+  <div class="eyebrow">Pricing</div>
+  <h1>Pay for the drawings, not the hardware</h1>
+  <p class="lede">Start with a 14-day free trial of Pro. No card needed to start, and you can cancel a paid plan at any time.</p>
+  <div class="billing" role="group" aria-label="Billing period">
+    <button id="byMonth" class="on" aria-pressed="true">Monthly</button><button id="byYear" aria-pressed="false">Yearly <em>2 months free</em></button>
+  </div>
+</div></section>
+
+<section class="tight"><div class="wrap">
+  <div class="plans">
+    <div class="plan">
+      <h3>Free</h3><p class="for">Try the web tool</p>
+      <p class="price"><b>£0</b></p>
+      <a class="btn ghost" href="tool.html#sample">Open the web tool</a>
+      <ul><li>Scan to plan in the browser</li><li>Plan, x-ray and height slices on screen</li><li>3D viewer and dollhouse tour</li><li>Sample scan to practise on</li></ul>
+    </div>
+    <div class="plan best">
+      <span class="tag">Most popular</span>
+      <h3>Pro</h3><p class="for">For a working surveyor</p>
+      <p class="price"><b data-price="pro"></b><span data-per></span></p>
+      <a class="btn" data-buy="pro" href="signup.html">Start free trial</a>
+      <ul><li>Everything in Free</li><li>Download plan images, DXF and 3D models</li><li>The SurwayPlan iPhone app when it is released</li><li>Your company name and logo on every sheet</li><li>Quantities, reports and brochures</li><li>Email support</li></ul>
+    </div>
+    <div class="plan">
+      <h3>Team</h3><p class="for">For a practice, up to 5 people</p>
+      <p class="price"><b data-price="team"></b><span data-per></span></p>
+      <a class="btn ghost" data-buy="team" href="signup.html">Start free trial</a>
+      <ul><li>Everything in Pro</li><li>Up to 5 people on one bill</li><li>One company title block for everyone</li><li>Priority support</li></ul>
+    </div>
+  </div>
+  <p class="fine center" style="margin-top:22px">Prices are examples while the site is in test mode. The iPhone app is in private testing.</p>
+</div></section>
+
+<section class="wash"><div class="wrap">
+  <h2 class="center">What each plan includes</h2>
+  <table class="files compare-table">
+    <tr><th>Feature</th><th>Free</th><th>Pro</th><th>Team</th></tr>
+    <tr><td>Scan to plan in the browser</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>3D viewer and client tour</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Download plan image, DXF, 3D model</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>iPhone app (when released)</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Company title block and logo</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>People</td><td>1</td><td>1</td><td>Up to 5</td></tr>
+    <tr><td>Support</td><td>FAQs</td><td>Email</td><td>Priority</td></tr>
+  </table>
+  <p class="center" style="margin-top:26px">Questions? See the <a href="faqs.html">FAQs</a> or <a href="contact.html">get in touch</a>.</p>
+</div></section>
+
+<footer><div class="wrap foot">
+  <div><strong>SurwayPlan</strong><br>Measured surveys from an iPhone LiDAR scan.<br>Part of <a href="https://www.surway.co.uk">Surway</a>, a trading name of North Home Design Ltd, company no. 15124123.</div>
+  <div><a href="pricing.html">Pricing</a><br><a href="faqs.html">FAQs</a><br><a href="contact.html">Contact</a></div>
+  <div><a href="legal.html#terms">Terms</a><br><a href="legal.html#privacy">Privacy</a><br><a href="legal.html#refunds">Refunds and cancelling</a></div>
+</div></footer>
+<script>
+const A = SurwayAccount;
+let period = "month";
+function show() {
+  document.querySelectorAll("[data-price]").forEach((el) => (el.textContent = A.money(A.PLANS[el.dataset.price][period])));
+  document.querySelectorAll("[data-per]").forEach((el) => (el.textContent = period === "year" ? " a year" : " a month"));
+  const s = A.standing();
+  document.querySelectorAll("[data-buy]").forEach((el) => {
+    const plan = el.dataset.buy, pay = "checkout.html?plan=" + plan + "&period=" + period;
+    if (!s.signedIn) { el.textContent = "Start free trial"; el.href = "signup.html?next=" + encodeURIComponent(pay); }
+    else if (s.paid && s.plan === plan && s.period === period) { el.textContent = "Your plan"; el.href = "account.html"; }
+    else { el.textContent = s.paid ? "Switch to " + A.PLANS[plan].name : "Subscribe to " + A.PLANS[plan].name; el.href = pay; }
+  });
+  for (const [id, p] of [["byMonth", "month"], ["byYear", "year"]]) {
+    const b = document.getElementById(id); b.classList.toggle("on", p === period); b.setAttribute("aria-pressed", p === period);
+  }
+}
+document.getElementById("byMonth").onclick = () => { period = "month"; show(); };
+document.getElementById("byYear").onclick = () => { period = "year"; show(); };
+show();
+</script>
+</body>
+</html>
