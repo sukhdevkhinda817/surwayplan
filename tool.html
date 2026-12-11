@@ -36,6 +36,7 @@
       <button class="btn small" id="png">Download plan image</button>
       <button class="btn ghost small" id="dxf">Download DXF</button>
       <button class="btn ghost small" id="xrayPng">Download x-ray image</button>
+      <button class="btn ghost small" id="pdfAll">Download PDF of all views</button>
     </div>
     <div class="row" id="exports3d" hidden>
       <button class="btn small" id="view3d">View in 3D</button>
@@ -303,6 +304,86 @@ function xraySheet() {
   return c;
 }
 $("xrayPng").onclick = () => { if (!mayDownload()) return; const c = xraySheet(); c.toBlob(b => save(b, baseName + " - " + c.kind + ".png"), "image/png"); };
+// ---------- One PDF with every view on its own A3 page, drawn to a standard scale ----------
+function sheetCanvas(id, page, pages, scale) {
+  const W = 2976, H = 2105, mm = W / 420;            // A3 landscape at 180 dots per inch
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"), info = SurwayEngine.LAYERS.find(l => l.id === id), dark = XRAYS.includes(id);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  const m = 10 * mm, strip = 22 * mm, frame = { x: m, y: m, w: W - 2 * m, h: H - 2 * m - strip };
+  // The drawing, centred in the frame at the chosen scale.
+  const ppm = mm * 1000 / scale, w = plan.w * plan.res * ppm, h = plan.h * plan.res * ppm;
+  if (dark) { g.fillStyle = "#000"; g.fillRect(frame.x, frame.y, frame.w, frame.h); }
+  g.save(); g.beginPath(); g.rect(frame.x, frame.y, frame.w, frame.h); g.clip();
+  paint(g, { x: frame.x + (frame.w - w) / 2, y: frame.y + (frame.h - h) / 2, w, h }, id, 2.2);
+  g.restore();
+  g.strokeStyle = "#10202f"; g.lineWidth = 3; g.strokeRect(frame.x, frame.y, frame.w, frame.h);
+  // Title strip
+  const y0 = frame.y + frame.h, mid = y0 + strip / 2;
+  g.strokeRect(frame.x, y0, frame.w, strip);
+  g.fillStyle = "#10202f"; g.textBaseline = "middle";
+  g.font = "700 " + 5.2 * mm + "px 'Segoe UI', Arial, sans-serif"; g.fillText(baseName, m + 5 * mm, mid - 4 * mm);
+  g.font = "400 " + 3.6 * mm + "px 'Segoe UI', Arial, sans-serif"; g.fillText(info.title, m + 5 * mm, mid + 4 * mm);
+  g.textAlign = "right";
+  g.font = "700 " + 4.2 * mm + "px 'Segoe UI', Arial, sans-serif"; g.fillText("Scale 1:" + scale + " at A3", W - m - 5 * mm, mid - 4 * mm);
+  g.font = "400 " + 3.4 * mm + "px 'Segoe UI', Arial, sans-serif";
+  g.fillText("SurwayPlan · " + new Date().toLocaleDateString("en-GB") + " · sheet " + page + " of " + pages, W - m - 5 * mm, mid + 4 * mm);
+  // Scale bar in the middle of the strip: four blocks.
+  const total = scale <= 50 ? 2 : scale <= 100 ? 4 : scale <= 200 ? 10 : scale <= 500 ? 20 : 40, part = total / 4 * ppm, bx = W / 2 - 2 * part, by = mid - 3 * mm;
+  g.lineWidth = 2;
+  for (let i = 0; i < 4; i++) { if (i % 2 === 0) g.fillRect(bx + i * part, by, part, 2 * mm); else g.strokeRect(bx + i * part, by, part, 2 * mm); }
+  g.textAlign = "center"; g.textBaseline = "top"; g.font = "400 " + 3 * mm + "px 'Segoe UI', Arial, sans-serif";
+  g.fillText("0", bx, by + 3 * mm); g.fillText(String(total / 2), bx + 2 * part, by + 3 * mm); g.fillText(total + " m", bx + 4 * part, by + 3 * mm);
+  g.textAlign = "left";
+  return c;
+}
+// A PDF is a list of numbered objects; each page here is one JPEG picture filling an A3 sheet.
+function pdfFromJpegs(pictures, w, h) {
+  const enc = new TextEncoder(), parts = [], offsets = [];
+  let length = 0;
+  const add = d => { const b = typeof d === "string" ? enc.encode(d) : d; parts.push(b); length += b.length; };
+  const object = (n, body) => { offsets[n] = length; add(n + " 0 obj\n"); body(); add("\nendobj\n"); };
+  const n = pictures.length, PW = 1190.55, PH = 841.89;
+  add("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
+  object(1, () => add("<< /Type /Catalog /Pages 2 0 R >>"));
+  object(2, () => add("<< /Type /Pages /Count " + n + " /Kids [" + pictures.map((_, i) => (3 + i * 3) + " 0 R").join(" ") + "] >>"));
+  pictures.forEach((jpeg, i) => {
+    const page = 3 + i * 3, content = page + 1, image = page + 2, draw = "q " + PW + " 0 0 " + PH + " 0 0 cm /Im0 Do Q";
+    object(page, () => add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PW + " " + PH + "] /Resources << /XObject << /Im0 " + image + " 0 R >> >> /Contents " + content + " 0 R >>"));
+    object(content, () => add("<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream"));
+    object(image, () => { add("<< /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpeg.length + " >>\nstream\n"); add(jpeg); add("\nendstream"); });
+  });
+  const count = 3 + n * 3, start = length;
+  add("xref\n0 " + count + "\n0000000000 65535 f \n");
+  for (let k = 1; k < count; k++) add(String(offsets[k]).padStart(10, "0") + " 00000 n \n");
+  add("trailer\n<< /Size " + count + " /Root 1 0 R >>\nstartxref\n" + start + "\n%%EOF\n");
+  return new Blob(parts, { type: "application/pdf" });
+}
+async function makePdf() {
+  const ids = SurwayEngine.LAYERS.map(l => l.id).filter(id => id !== "xfirst" || plan.upper);
+  // The largest standard scale at which the whole drawing fits the sheet.
+  const fitW = (420 - 30) / 1000, fitH = (297 - 52) / 1000, need = Math.max(plan.w * plan.res / fitW, plan.h * plan.res / fitH);
+  const scale = [20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(v => v >= need) || 10000;
+  const pictures = [];
+  let size = null;
+  for (let i = 0; i < ids.length; i++) {
+    setStatus("Making the PDF: sheet " + (i + 1) + " of " + ids.length + "…");
+    await new Promise(r => setTimeout(r, 20));
+    const c = sheetCanvas(ids[i], i + 1, ids.length, scale);
+    size = [c.width, c.height];
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+    pictures.push(new Uint8Array(await blob.arrayBuffer()));
+  }
+  setStatus("PDF ready: " + ids.length + " sheets at 1:" + scale + ".");
+  return pdfFromJpegs(pictures, size[0], size[1]);
+}
+$("pdfAll").onclick = async () => {
+  if (!mayDownload()) return;
+  $("pdfAll").disabled = true;
+  try { save(await makePdf(), baseName + " - all views.pdf"); }
+  catch (e) { setStatus("The PDF could not be made.", true); }
+  $("pdfAll").disabled = false;
+};
 $("dxf").onclick = () => mayDownload() && save(new Blob([SurwayEngine.dxf(plan)], { type: "application/dxf" }), baseName + " - scan trace.dxf");
 // ---------- 3D viewer (SuperSplat, running from this site) ----------
 function splatBlob() { return new Blob([SurwayEngine.splatPLY(cloudNow, { yUp: $("yup").checked })], { type: "application/octet-stream" }); }
