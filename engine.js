@@ -51,6 +51,22 @@ const SurwayEngine = (() => {
       rgb = new Uint8Array(count * 3);
       for (let i = 0, o = dataStart; i < count; i++, o += stride) { rgb[i * 3] = bytes[o + pr.offset]; rgb[i * 3 + 1] = bytes[o + pg.offset]; rgb[i * 3 + 2] = bytes[o + pb.offset]; }
     }
+    // A "3D model" file exported by SurwayPlan (app or web tool) is a viewer model: its points are
+    // stored turned for the 3D viewer and its colour is in f_dc_0..2. Turn it back into an
+    // ordinary Z-up scan so it can be made into a plan like any other point cloud.
+    const d0 = props.find(p => p.name === "f_dc_0"), d1 = props.find(p => p.name === "f_dc_1"), d2 = props.find(p => p.name === "f_dc_2");
+    if (d0 && d1 && d2) {
+      rgb = new Uint8Array(count * 3);
+      const C0 = 0.28209479177387814, r0 = read(d0), r1 = read(d1), r2 = read(d2);
+      for (let i = 0, o = 0; i < count; i++, o += stride) {
+        const sx = x[i], sy = y[i], sz = z[i];
+        x[i] = -sx; y[i] = -sz; z[i] = -sy;
+        rgb[i * 3] = Math.max(0, Math.min(255, (r0(o) * C0 + 0.5) * 255));
+        rgb[i * 3 + 1] = Math.max(0, Math.min(255, (r1(o) * C0 + 0.5) * 255));
+        rgb[i * 3 + 2] = Math.max(0, Math.min(255, (r2(o) * C0 + 0.5) * 255));
+      }
+      return { x, y, z, n: count, rgb, coloured: true, viewerModel: true };
+    }
     return { x, y, z, n: count, rgb };
   }
 
