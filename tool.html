@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scan to plan — SurwayPlan</title>
 <meta name="description" content="Turn a LiDAR point cloud into a squared floor plan, height slices and a traced DXF in your browser.">
+<link rel="icon" type="image/png" href="logo.png">
 <link rel="stylesheet" href="style.css">
 <script src="account.js"></script>
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="brand" href="index.html"><span class="mark"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><path d="M3 3h14v14H3z"/><path d="M10 3v7h7M3 12h5"/></svg></span>SurwayPlan</a>
+  <a class="brand" href="index.html"><img class="mark" src="logo.png" alt="" width="34" height="34">SurwayPlan</a>
   <nav class="links"><a href="index.html#features">Features</a><a href="index.html#how">How it works</a><a href="index.html#files">Files</a><a href="pricing.html">Pricing</a><span data-account-links></span></nav>
 </div></header>
 
@@ -22,8 +23,8 @@
     </div>
     <label class="drop" id="drop">
       <strong>Choose a point cloud</strong>
-      or drop it here — PLY, PTS or XYZ, in metres
-      <input type="file" id="file" accept=".ply,.pts,.xyz,.txt,.asc,.csv" hidden>
+      or drop it here — E57, PCD, PLY, PTS or XYZ, in metres
+      <input type="file" id="file" accept=".e57,.pcd,.ply,.pts,.xyz,.txt,.asc,.csv" hidden>
     </label>
     <label class="check"><input type="checkbox" id="yup"> Y axis is up (most scans are Z up)</label>
     <div class="row">
@@ -34,6 +35,7 @@
     <div class="row" id="exports" hidden>
       <button class="btn small" id="png">Download plan image</button>
       <button class="btn ghost small" id="dxf">Download DXF</button>
+      <button class="btn ghost small" id="xrayPng">Download x-ray site plan</button>
     </div>
     <div class="row" id="exports3d" hidden>
       <button class="btn small" id="view3d">View in 3D</button>
@@ -153,7 +155,7 @@ function paint(g, r, id, unit) {
       if (o.kind === "window") { stroke(o.a, o.b, wall, "#fff"); stroke(o.a, o.b, 2 * unit, "#1a66e6"); }
       else stroke(o.a, o.b, 1.5 * unit, "#8c8c8c");
     }
-  } else {
+  } else if (id !== "site") {
     for (const s of plan.segments) stroke(s.a, s.b, 1.2 * unit, "#e61a1a");
   }
 }
@@ -162,13 +164,14 @@ function draw() {
   const dpr = window.devicePixelRatio || 1, cw = canvas.clientWidth, ch = canvas.clientHeight;
   if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) { canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cw, ch);
+  const dark = plan && layer === "site";
+  ctx.fillStyle = dark ? "#000" : "#fff"; ctx.fillRect(0, 0, cw, ch);
   if (!plan) return;
   const r = rect();
   paint(ctx, r, layer, 1);
   // scale bar
   const ppm = r.w / (plan.w * plan.res), bar = ppm > 180 ? 0.5 : ppm > 60 ? 1 : ppm > 14 ? 5 : 20;
-  ctx.fillStyle = "#10202f"; ctx.fillRect(16, ch - 22, bar * ppm, 3);
+  ctx.fillStyle = dark ? "#fff" : "#10202f"; ctx.fillRect(16, ch - 22, bar * ppm, 3);
   ctx.font = "12px sans-serif"; ctx.fillText(bar + " m", 16, ch - 28);
   // measure
   ctx.fillStyle = "#ff8a00"; ctx.strokeStyle = "#ff8a00"; ctx.lineWidth = 2;
@@ -240,6 +243,24 @@ $("png").onclick = () => {
   paint(g, { x: 0, y: 0, w: c.width, h: c.height }, "plan", k);
   c.toBlob(b => save(b, baseName + " - scan plan.png"), "image/png");
 };
+// X-ray site plan sheet: white on black, one pixel per grid cell, with a title and a scale bar.
+function xraySheet() {
+  const m = 60, c = document.createElement("canvas"); c.width = plan.w + 2 * m; c.height = plan.h + 2 * m + 30;
+  const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bitmap("site"), m, m);
+  g.fillStyle = "#fff"; g.font = "600 20px 'Segoe UI', Arial, sans-serif"; g.textBaseline = "middle";
+  g.fillText(baseName + " - x-ray site plan (LiDAR, top-down, " + Math.round(plan.res * 1000) + " mm/px)", m - 18, 34);
+  // Scale bar in four blocks, alternately filled and outlined.
+  const span = plan.w * plan.res, total = span > 40 ? 10 : span > 16 ? 4 : 2, part = total / 4 / plan.res;
+  const x0 = m - 18, y0 = c.height - 44;
+  g.strokeStyle = "#fff"; g.lineWidth = 1;
+  for (let i = 0; i < 4; i++) { if (i % 2 === 0) g.fillRect(x0 + i * part, y0, part, 6); else g.strokeRect(x0 + i * part + 0.5, y0 + 0.5, part - 1, 5); }
+  g.font = "600 15px 'Segoe UI', Arial, sans-serif"; g.textBaseline = "top";
+  g.textAlign = "center"; g.fillText("0", x0, y0 + 12); g.fillText(String(total / 2), x0 + 2 * part, y0 + 12);
+  g.fillText(total + " m", x0 + 4 * part, y0 + 12);
+  return c;
+}
+$("xrayPng").onclick = () => mayDownload() && xraySheet().toBlob(b => save(b, baseName + " - x-ray site plan.png"), "image/png");
 $("dxf").onclick = () => mayDownload() && save(new Blob([SurwayEngine.dxf(plan)], { type: "application/dxf" }), baseName + " - scan trace.dxf");
 // ---------- 3D viewer (SuperSplat, running from this site) ----------
 function splatBlob() { return new Blob([SurwayEngine.splatPLY(cloudNow, { yUp: $("yup").checked })], { type: "application/octet-stream" }); }

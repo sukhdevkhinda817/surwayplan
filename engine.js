@@ -75,11 +75,250 @@ const SurwayEngine = (() => {
     return { x: Float32Array.from(xs), y: Float32Array.from(ys), z: Float32Array.from(zs), n: xs.length, rgb: Uint8Array.from(cs) };
   }
 
+  // ---------- E57 and PCD ----------
+
+  // The most points kept from one file. Bigger scans are thinned evenly so the browser copes.
+  const MAX_POINTS = 12000000;
+
+  // Reads count bits from a byte array starting at a bit position (little-endian packing).
+  function bitsAt(buf, bitPos, count) {
+    let value = 0, got = 0, i = bitPos >>> 3, shift = bitPos & 7;
+    while (got < count) {
+      const take = Math.min(8 - shift, count - got);
+      value += ((buf[i] >>> shift) & ((1 << take) - 1)) * Math.pow(2, got);
+      got += take; shift = 0; i++;
+    }
+    return value;
+  }
+
+  function parseE57(buffer) {
+    const bytes = new Uint8Array(buffer), view = new DataView(buffer);
+    if (bytes.length < 48 || new TextDecoder("latin1").decode(bytes.subarray(0, 8)) !== "ASTM-E57") throw new Error("This is not an E57 file.");
+    const u64 = o => Number(view.getBigUint64(o, true));
+    const xmlPhysical = u64(24), xmlLength = u64(32), page = u64(40), payload = page - 4;
+    // Every page ends with a 4-byte checksum. "Logical" positions count the bytes without them.
+    const toLogical = p => Math.floor(p / page) * payload + (p % page);
+    const toPhysical = l => Math.floor(l / payload) * page + (l % payload);
+    const read = (logical, length) => {
+      const out = new Uint8Array(length);
+      let got = 0, p = toPhysical(logical);
+      while (got < length) {
+        const take = Math.min(payload - (p % page), length - got);
+        if (p + take > bytes.length) throw new Error("This E57 file is cut short.");
+        out.set(bytes.subarray(p, p + take), got);
+        got += take; p += take;
+        if (p % page === payload) p += 4;
+      }
+      return out;
+    };
+
+    const xml = new TextDecoder("utf-8").decode(read(toLogical(xmlPhysical), xmlLength));
+    const from = xml.indexOf("<data3D"), to = xml.indexOf("</data3D>");
+    if (from < 0) throw new Error("This E57 file has no scans in it.");
+    const number = (block, tag) => { const m = new RegExp("<" + tag + "\\b[^>]*?(?:/>|>([^<]*)</" + tag + ">)").exec(block || ""); return m && m[1] ? parseFloat(m[1]) : 0; };
+    const inner = (block, tag) => { const m = new RegExp("<" + tag + "\\b[^>]*>([\\s\\S]*?)</" + tag + ">").exec(block || ""); return m ? m[1] : ""; };
+    const attr = (text, name) => { const m = new RegExp("\\b" + name + '="([^"]*)"').exec(text); return m ? m[1] : null; };
+
+    const scans = [];
+    for (const chunk of xml.slice(from, to < 0 ? xml.length : to).split(/<vectorChild\b/).slice(1)) {
+      const head = /<points\b([^>]*)>/.exec(chunk);
+      if (!head || attr(head[1], "type") !== "CompressedVector") continue;
+      const fields = [], proto = inner(chunk.slice(head.index), "prototype");
+      const each = /<(\w+)\s+type="(Float|Integer|ScaledInteger)"([^>]*?)\/?>/g;
+      let m;
+      while ((m = each.exec(proto))) {
+        const kind = m[2], a = m[3];
+        const min = parseFloat(attr(a, "minimum") ?? "0"), max = parseFloat(attr(a, "maximum") ?? "0");
+        const f = { name: m[1], kind, min, max };
+        if (kind === "Float") f.size = attr(a, "precision") === "single" ? 4 : 8;
+        else {
+          // Whole numbers are packed into just enough bits to hold the range.
+          const lo = BigInt(attr(a, "minimum") ?? "0"), hi = BigInt(attr(a, "maximum") ?? "0");
+          f.bits = hi > lo ? (hi - lo).toString(2).length : 0;
+          f.scale = kind === "ScaledInteger" ? parseFloat(attr(a, "scale") ?? "1") : 1;
+          f.offset = kind === "ScaledInteger" ? parseFloat(attr(a, "offset") ?? "0") : 0;
+        }
+        fields.push(f);
+      }
+      const pose = inner(chunk.slice(0, head.index), "pose"), rot = inner(pose, "rotation"), tr = inner(pose, "translation");
+      scans.push({ offset: +attr(head[1], "fileOffset"), count: +attr(head[1], "recordCount"), fields,
+                   q: pose ? [number(rot, "w") || (rot ? 0 : 1), number(rot, "x"), number(rot, "y"), number(rot, "z")] : [1, 0, 0, 0],
+                   t: [number(tr, "x"), number(tr, "y"), number(tr, "z")] });
+    }
+    const total = scans.reduce((s, c) => s + c.count, 0);
+    if (!total) throw new Error("This E57 file has no points in it.");
+    const step = Math.max(1, Math.ceil(total / MAX_POINTS));
+
+    const X = new Float32Array(Math.ceil(total / step) + scans.length), Y = new Float32Array(X.length), Z = new Float32Array(X.length);
+    const RGB = new Uint8Array(X.length * 3);
+    let n = 0, origin = null, coloured = false;
+
+    for (const scan of scans) {
+      const want = {}, kept = Math.ceil(scan.count / step);
+      const use = ["cartesianX", "cartesianY", "cartesianZ", "sphericalRange", "sphericalAzimuth", "sphericalElevation",
+                   "colorRed", "colorGreen", "colorBlue", "intensity", "cartesianInvalidState", "sphericalInvalidState"];
+      scan.fields.forEach(f => {
+        f.done = 0; f.rest = new Uint8Array(0); f.bitPos = 0;
+        if (use.includes(f.name)) { f.out = f.name.startsWith("color") || f.name.endsWith("State") ? new Uint16Array(kept) : new Float64Array(kept); want[f.name] = f; }
+      });
+      // One stream of bytes per field; values carry on from one packet to the next.
+      const feed = (f, chunk) => {
+        let buf = chunk;
+        if (f.rest.length) { buf = new Uint8Array(f.rest.length + chunk.length); buf.set(f.rest); buf.set(chunk, f.rest.length); }
+        let used = 0;
+        if (f.kind === "Float") {
+          const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), size = f.size;
+          const count = Math.min(Math.floor(buf.length / size), scan.count - f.done);
+          if (f.out) for (let i = 0; i < count; i++) { const r = f.done + i; if (r % step === 0) f.out[r / step] = size === 8 ? dv.getFloat64(i * 8, true) : dv.getFloat32(i * 4, true); }
+          f.done += count; used = count * size;
+        } else if (f.bits === 0) {
+          f.done = scan.count; used = buf.length;
+        } else {
+          const count = Math.min(Math.floor((buf.length * 8 - f.bitPos) / f.bits), scan.count - f.done);
+          if (f.out) for (let i = 0; i < count; i++) { const r = f.done + i; if (r % step === 0) f.out[r / step] = (f.min + bitsAt(buf, f.bitPos + i * f.bits, f.bits)) * f.scale + f.offset; }
+          f.done += count;
+          const endBit = f.bitPos + count * f.bits;
+          used = endBit >>> 3; f.bitPos = endBit & 7;
+        }
+        f.rest = buf.slice(used);
+      };
+      if (f0(scan)) {
+        const start = toLogical(scan.offset), headBytes = read(start, 32), hv = new DataView(headBytes.buffer);
+        if (headBytes[0] !== 1) throw new Error("This E57 file's point data could not be found.");
+        const sectionEnd = start + Number(hv.getBigUint64(8, true));
+        let at = toLogical(Number(hv.getBigUint64(16, true)));
+        const pending = () => scan.fields.some(f => f.out && f.done < scan.count);
+        while (at < sectionEnd && pending()) {
+          const ph = read(at, 6), length = (ph[2] | (ph[3] << 8)) + 1;
+          if (ph[0] === 1) {
+            const streams = ph[4] | (ph[5] << 8), body = read(at + 6, length - 6);
+            let data = streams * 2;
+            for (let s = 0; s < streams; s++) {
+              const len = body[s * 2] | (body[s * 2 + 1] << 8);
+              if (scan.fields[s]) feed(scan.fields[s], body.subarray(data, data + len));
+              data += len;
+            }
+          }
+          at += length;
+        }
+      }
+      // Turn each kept record into a point in the file's shared coordinates.
+      const cx = want.cartesianX, cy = want.cartesianY, cz = want.cartesianZ;
+      const sr = want.sphericalRange, sa = want.sphericalAzimuth, se = want.sphericalElevation;
+      if (!(cx && cy && cz) && !(sr && sa && se)) continue;
+      const bad = cx ? want.cartesianInvalidState : want.sphericalInvalidState;
+      const [qw, qx, qy, qz] = scan.q, [tx, ty, tz] = scan.t;
+      const r00 = 1 - 2 * (qy * qy + qz * qz), r01 = 2 * (qx * qy - qz * qw), r02 = 2 * (qx * qz + qy * qw);
+      const r10 = 2 * (qx * qy + qz * qw), r11 = 1 - 2 * (qx * qx + qz * qz), r12 = 2 * (qy * qz - qx * qw);
+      const r20 = 2 * (qx * qz - qy * qw), r21 = 2 * (qy * qz + qx * qw), r22 = 1 - 2 * (qx * qx + qy * qy);
+      const cr = want.colorRed, cg = want.colorGreen, cb = want.colorBlue, it = want.intensity;
+      const hasColour = cr && cg && cb, cScale = hasColour && cr.max > 255 ? 255 / cr.max : 1;
+      const iSpan = it && it.max > it.min ? it.max - it.min : 1;
+      if (hasColour) coloured = true;
+      const have = Math.ceil(Math.min(...(cx ? [cx, cy, cz] : [sr, sa, se]).map(f => f.done)) / step);
+      for (let i = 0; i < have; i++) {
+        if (bad && bad.out[i]) continue;
+        let px, py, pz;
+        if (cx) { px = cx.out[i]; py = cy.out[i]; pz = cz.out[i]; }
+        else { const r = sr.out[i], ce = Math.cos(se.out[i]); px = r * ce * Math.cos(sa.out[i]); py = r * ce * Math.sin(sa.out[i]); pz = r * Math.sin(se.out[i]); }
+        if (!Number.isFinite(px + py + pz)) continue;
+        const wx = r00 * px + r01 * py + r02 * pz + tx, wy = r10 * px + r11 * py + r12 * pz + ty, wz = r20 * px + r21 * py + r22 * pz + tz;
+        // Survey grid coordinates are huge; measuring from the first point keeps the detail.
+        if (!origin) origin = [Math.round(wx), Math.round(wy), Math.round(wz)];
+        X[n] = wx - origin[0]; Y[n] = wy - origin[1]; Z[n] = wz - origin[2];
+        if (hasColour) { RGB[n * 3] = cr.out[i] * cScale; RGB[n * 3 + 1] = cg.out[i] * cScale; RGB[n * 3 + 2] = cb.out[i] * cScale; }
+        else { const g = it ? Math.max(0, Math.min(255, 40 + 215 * (it.out[i] - it.min) / iSpan)) : 170; RGB[n * 3] = RGB[n * 3 + 1] = RGB[n * 3 + 2] = g; }
+        n++;
+      }
+    }
+    if (!n) throw new Error("No points could be read from this E57 file.");
+    return { x: X.subarray(0, n), y: Y.subarray(0, n), z: Z.subarray(0, n), n, rgb: RGB.subarray(0, n * 3), coloured, total, origin };
+    function f0(scan) { return scan.count > 0 && scan.offset > 0; }
+  }
+
+  // LZF, the compression PCD files use.
+  function unLZF(input, outLength) {
+    const out = new Uint8Array(outLength);
+    let ip = 0, op = 0;
+    while (ip < input.length && op < outLength) {
+      const ctrl = input[ip++];
+      if (ctrl < 32) { const len = ctrl + 1; out.set(input.subarray(ip, ip + len), op); ip += len; op += len; }
+      else {
+        let len = ctrl >> 5, ref = op - ((ctrl & 31) << 8) - 1;
+        if (len === 7) len += input[ip++];
+        ref -= input[ip++]; len += 2;
+        if (ref < 0) throw new Error("This PCD file is damaged.");
+        for (let i = 0; i < len; i++) out[op++] = out[ref++];
+      }
+    }
+    return out;
+  }
+
+  function parsePCD(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const headText = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 8192)));
+    const dataLine = /^DATA\s+(\S+)[^\n]*\n/m.exec(headText);
+    if (!dataLine) throw new Error("This PCD file has no header.");
+    const start = dataLine.index + dataLine[0].length, mode = dataLine[1].toLowerCase();
+    const row = key => { const m = new RegExp("^" + key + "\\s+(.*)$", "m").exec(headText.slice(0, dataLine.index)); return m ? m[1].trim().split(/\s+/) : []; };
+    const names = row("FIELDS"), sizes = row("SIZE").map(Number), types = row("TYPE"), counts = row("COUNT").map(Number);
+    const points = +(row("POINTS")[0] || 0) || (+(row("WIDTH")[0] || 0)) * (+(row("HEIGHT")[0] || 1));
+    const fields = [];
+    let stride = 0, column = 0;
+    names.forEach((name, i) => {
+      const size = sizes[i] || 4, count = counts[i] || 1;
+      fields.push({ name: name.toLowerCase(), size, type: types[i] || "F", offset: stride, column });
+      stride += size * count; column += count;
+    });
+    const fx = fields.find(f => f.name === "x"), fy = fields.find(f => f.name === "y"), fz = fields.find(f => f.name === "z");
+    if (!fx || !fy || !fz || !points) throw new Error("This PCD file has no x, y, z points.");
+    const fc = fields.find(f => f.name === "rgb" || f.name === "rgba"), fi = fields.find(f => f.name === "intensity");
+
+    if (mode === "ascii") {
+      const cloud = parseText(new TextDecoder("latin1").decode(bytes.subarray(start)), fx.column, fy.column, fz.column, points, -1);
+      return cloud;
+    }
+    const step = Math.max(1, Math.ceil(points / MAX_POINTS)), keep = Math.ceil(points / step);
+    const X = new Float32Array(keep), Y = new Float32Array(keep), Z = new Float32Array(keep), RGB = new Uint8Array(keep * 3);
+    let data, view, at;
+    if (mode === "binary_compressed") {
+      const sizesView = new DataView(buffer, start, 8), packed = sizesView.getUint32(0, true), full = sizesView.getUint32(4, true);
+      data = unLZF(bytes.subarray(start + 8, start + 8 + packed), full);
+      view = new DataView(data.buffer);
+      // Compressed files hold all the x values, then all the y values, and so on.
+      at = (f, i) => f.offset * points + i * f.size;
+    } else if (mode === "binary") {
+      view = new DataView(buffer, start);
+      at = (f, i) => i * stride + f.offset;
+      if (points * stride > bytes.length - start) throw new Error("This PCD file is cut short.");
+    } else throw new Error("This kind of PCD file is not supported.");
+    const num = (f, o) => f.type === "F" ? (f.size === 8 ? view.getFloat64(o, true) : view.getFloat32(o, true))
+      : f.size === 1 ? view.getUint8(o) : f.size === 2 ? (f.type === "I" ? view.getInt16(o, true) : view.getUint16(o, true))
+      : (f.type === "I" ? view.getInt32(o, true) : view.getUint32(o, true));
+    let iMin = Infinity, iMax = -Infinity;
+    if (fi && !fc) for (let i = 0; i < points; i += step * 16) { const v = num(fi, at(fi, i)); if (v < iMin) iMin = v; if (v > iMax) iMax = v; }
+    const iSpan = iMax > iMin ? iMax - iMin : 1;
+    let n = 0, origin = null;
+    for (let i = 0; i < points; i += step) {
+      const px = num(fx, at(fx, i)), py = num(fy, at(fy, i)), pz = num(fz, at(fz, i));
+      if (!Number.isFinite(px + py + pz)) continue;
+      if (!origin) origin = Math.max(Math.abs(px), Math.abs(py)) > 10000 ? [Math.round(px), Math.round(py), Math.round(pz)] : [0, 0, 0];
+      X[n] = px - origin[0]; Y[n] = py - origin[1]; Z[n] = pz - origin[2];
+      if (fc) { const c = view.getUint32(at(fc, i), true); RGB[n * 3] = (c >>> 16) & 255; RGB[n * 3 + 1] = (c >>> 8) & 255; RGB[n * 3 + 2] = c & 255; }
+      else { const g = fi ? Math.max(0, Math.min(255, 40 + 215 * (num(fi, at(fi, i)) - iMin) / iSpan)) : 170; RGB[n * 3] = RGB[n * 3 + 1] = RGB[n * 3 + 2] = g; }
+      n++;
+    }
+    if (!n) throw new Error("No points could be read from this PCD file.");
+    return { x: X.subarray(0, n), y: Y.subarray(0, n), z: Z.subarray(0, n), n, rgb: RGB.subarray(0, n * 3), coloured: !!fc, total: points, origin };
+  }
+
   function parse(buffer, fileName) {
     const name = (fileName || "").toLowerCase();
     if (name.endsWith(".ply")) return parsePLY(buffer);
     if (/\.(pts|xyz|txt|csv|asc)$/.test(name)) return parseText(new TextDecoder("latin1").decode(buffer));
-    throw new Error("Use a PLY, PTS or XYZ point cloud.");
+    if (name.endsWith(".e57")) return parseE57(buffer);
+    if (name.endsWith(".pcd")) return parsePCD(buffer);
+    throw new Error("Use an E57, PCD, PLY, PTS or XYZ point cloud.");
   }
 
   // ---------- A made-up flat for the demo ----------
@@ -241,16 +480,19 @@ const SurwayEngine = (() => {
     const w = Math.ceil(spanX / res) + 1, h = Math.ceil(spanY / res) + 1;
     const ox = ext.minX - pad, oy = ext.minY - pad;
 
+    const site = new Uint16Array(w * h);
     const xray = new Uint16Array(w * h), layerBits = new Uint32Array(w * h), flags = new Uint8Array(w * h);
     const top = Math.min(2.5, (ceiling ?? 2.65) - 0.15);
     const a = best * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
     for (let i = 0; i < count; i++) {
       const hgt = zs[i] - floorZ;
-      if (hgt < -0.1 || hgt > 3.2) continue;
       const xr = xs[i] * ca + ys[i] * sa, yr = -xs[i] * sa + ys[i] * ca;
       const ix = Math.floor((xr - ox) / res), iy = Math.floor((yr - oy) / res);
       if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
       const idx = iy * w + ix;
+      // The site x-ray counts every point, whatever its height: roofs, trees and ground included.
+      if (site[idx] < 65535) site[idx]++;
+      if (hgt < -0.1 || hgt > 3.2) continue;
       if (hgt > 0.15 && hgt < top && xray[idx] < 65535) xray[idx]++;
       if (hgt >= 0.2 && hgt < 2.1) layerBits[idx] |= 1 << Math.min(18, Math.floor((hgt - 0.2) / 0.1));
       if (hgt > 0.45 && hgt < 0.55) flags[idx] |= 1;
@@ -287,7 +529,7 @@ const SurwayEngine = (() => {
     for (const g of gaps(horizontal, flagsT, h, w, near, res)) { const y = oy + (g.pos + 0.5) * res; openings.push({ kind: g.kind, a: [ox + g.s * res, y], b: [ox + (g.e + 1) * res, y] }); }
 
     return { n: count, rotation: best, floorZ, ceiling, res, ox, oy, w, h, area: floorCells * 9 * res * res,
-             segments, openings, xray, layers, flags };
+             segments, openings, xray, site, layers, flags };
   }
 
   // Runs along the rows direction (constant column) in a w x h grid.
@@ -357,6 +599,7 @@ const SurwayEngine = (() => {
   const LAYERS = [
     { id: "plan", name: "Plan", title: "Floor plan from the scan" },
     { id: "xray", name: "X-ray", title: "X-ray plan with traced wall faces" },
+    { id: "site", name: "Site x-ray", title: "X-ray site plan: every point seen from above, white on black" },
     { id: "s500", name: "500", title: "Slice 500 mm above floor", bit: 1 },
     { id: "s1050", name: "1050", title: "Slice 1050 mm above floor", bit: 2 },
     { id: "s1600", name: "1600", title: "Slice 1600 mm above floor", bit: 4 },
@@ -371,6 +614,22 @@ const SurwayEngine = (() => {
     let peakLog = 1;
     if (layerId === "plan" || layerId === "xray") { let m = 1; for (let i = 0; i < xray.length; i++) if (xray[i] > m) m = xray[i]; peakLog = Math.log(1 + m); }
     const bit = (LAYERS.find(l => l.id === layerId) || {}).bit || 0;
+    if (layerId === "site") {
+      // Brightness follows the logarithm of how many points fall in each cell, so thin ground
+      // and dense walls both show. The top 0.1% of cells are treated as full white.
+      const site = plan.site, counts = new Uint32Array(65536);
+      let filled = 0;
+      for (let i = 0; i < site.length; i++) if (site[i]) { counts[site[i]]++; filled++; }
+      let top = 1, acc = 0;
+      for (let v = 65535; v > 0; v--) { acc += counts[v]; if (acc >= filled * 0.001) { top = v; break; } }
+      const scale = 1 / Math.log(1 + Math.max(2, top)), tone = new Uint8Array(65536);
+      for (let v = 1; v < 65536; v++) tone[v] = Math.round(255 * Math.pow(Math.min(1, Math.log(1 + v) * scale), 0.9));
+      for (let y = 0; y < h; y++) {
+        const row = (h - 1 - y) * w * 4;
+        for (let x = 0; x < w; x++) { const o = row + x * 4, t = tone[site[y * w + x]]; px[o] = px[o + 1] = px[o + 2] = t; px[o + 3] = 255; }
+      }
+      return img;
+    }
     for (let y = 0; y < h; y++) {
       const row = (h - 1 - y) * w * 4;
       for (let x = 0; x < w; x++) {

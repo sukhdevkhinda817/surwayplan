@@ -199,3 +199,5 @@ footer .foot strong { color: var(--ink); }
 }
 @media print { body > :not(dialog) { display: none !important; } dialog { box-shadow: none; position: static; } dialog .row { display: none; } }
 .hero.slim .wrap { display: block; }
+
+img.mark { background: none; border-radius: 0; width: 34px; height: 34px; display: block; }
