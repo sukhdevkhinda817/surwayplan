@@ -39,6 +39,10 @@
       <button class="btn ghost small" id="xrayPng">Download x-ray image</button>
       <button class="btn ghost small" id="pdfAll">Download PDF of all views</button>
     </div>
+    <div class="row" id="exportsDraft" hidden>
+      <button class="btn small" id="draftPng">Download my drawing</button>
+      <button class="btn ghost small" id="draftDxf">Download my drawing as DXF</button>
+    </div>
     <div class="row" id="exports3d" hidden>
       <button class="btn small" id="view3d">View in 3D</button>
       <button class="btn ghost small" id="splat">Download 3D model</button>
@@ -57,6 +61,14 @@
 
   <section class="stage" style="padding:0">
     <div class="layers" id="layers"><span class="gap"></span><button id="cropApply" class="go" hidden>Apply crop</button><button id="cropReset" hidden>Show full scan</button><button id="crop">Crop</button><button id="measure">Measure</button><button id="fit">Fit</button></div>
+    <div class="layers draw" id="drawBar" hidden>
+      <strong>Draw</strong>
+      <button data-tool="wall">Wall</button><button data-tool="door">Door</button><button data-tool="window">Window</button><button data-tool="label">Room name</button><button data-tool="erase">Erase</button>
+      <label>Wall <select id="wallT"><option value="0.1">100 mm</option><option value="0.15">150 mm</option><option value="0.3">300 mm</option></select></label>
+      <label>Opening <input id="openW" type="number" value="800" min="300" max="6000" step="50"> mm</label>
+      <span class="gap"></span>
+      <button id="aiOpen" class="ai">Generate with Claude</button><button id="undo" disabled>Undo</button><button id="clearDraft" disabled>Clear</button>
+    </div>
     <div class="view">
       <canvas id="canvas"></canvas>
       <div class="empty" id="empty"><div><strong style="color:var(--ink);font-size:18px">No scan open yet</strong><br>Choose a point cloud on the left, or try the real house scan.</div></div>
@@ -74,7 +86,33 @@
   <div class="row" style="margin-top:20px"><a class="btn" id="upsellGo" href="signup.html"></a><a class="btn ghost" id="upsellLogin" href="login.html?next=tool.html">Log in</a><button class="btn ghost" onclick="document.getElementById('upsell').close()">Not now</button></div>
 </dialog>
 
+<dialog id="labelBox">
+  <form method="dialog" id="labelForm">
+    <h2>Room name</h2>
+    <input id="labelText" list="roomNames" maxlength="40" autocomplete="off" style="margin-top:12px;width:100%;font:inherit;padding:9px 10px;border:1px solid #c5ced8;border-radius:10px">
+    <datalist id="roomNames"><option>Living room</option><option>Kitchen</option><option>Dining room</option><option>Hall</option><option>Bedroom</option><option>Bathroom</option><option>WC</option><option>Utility</option><option>Garage</option><option>Landing</option><option>Store</option><option>Study</option></datalist>
+    <div class="row" style="margin-top:18px"><button class="btn" value="ok">Add</button><button class="btn ghost" type="button" onclick="document.getElementById('labelBox').close()">Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="aiBox">
+  <form id="aiForm" novalidate>
+    <h2>Generate the floor plan with Claude</h2>
+    <p style="margin-top:10px">The ground-floor x-ray of this scan is sent to Claude, which draws the walls, doors, windows and room names. The plan lands in the Draw tools so you can correct it. It usually takes one to three minutes.</p>
+    <div id="aiKeyRow">
+      <label style="display:block;margin-top:14px;font-weight:600">Your Claude API key
+        <input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" style="display:block;margin-top:6px;width:100%;font:inherit;font-weight:400;padding:9px 10px;border:1px solid #c5ced8;border-radius:10px"></label>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="aiKeep"> Remember the key in this browser</label>
+      <p class="usage" style="margin-top:8px">Test mode: the request goes from your browser straight to Claude with your own key, and Anthropic charges your account for it (typically a few pence a plan). The key is not sent to SurwayPlan. Get a key at platform.claude.com.</p>
+    </div>
+    <p id="aiMsg" class="msg" role="status"></p>
+    <div class="row" style="margin-top:16px"><button class="btn" id="aiGo">Generate</button><button class="btn ghost" type="button" id="aiCancel">Cancel</button><button class="btn ghost" type="button" id="aiForget">Forget key</button></div>
+  </form>
+</dialog>
+
 <script src="engine.js"></script>
+<script src="draft.js"></script>
+<script src="ai.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -91,6 +129,16 @@ SurwayEngine.LAYERS.slice().reverse().forEach(l => {
   b.onclick = () => { layer = l.id; layerBar.querySelectorAll("[data-layer]").forEach(x => x.classList.toggle("on", x.dataset.layer === layer)); draw(); };
   layerBar.prepend(b);
 });
+// One more view: only what has been drawn by hand, on white paper.
+{
+  const b = document.createElement("button");
+  b.textContent = "My drawing"; b.dataset.layer = "draft"; b.hidden = true;
+  b.onclick = () => { layer = "draft"; layerBar.querySelectorAll("[data-layer]").forEach(x => x.classList.toggle("on", x.dataset.layer === layer)); draw(); };
+  layerBar.insertBefore(b, layerBar.querySelector(".gap"));
+}
+const layerInfo = id => id === "draft" ? { id, name: "My drawing", title: "Floor plan drawn over the scan" } : SurwayEngine.LAYERS.find(l => l.id === id);
+// Drawing, cropping and measuring each use clicks on the plan, so only one is on at a time.
+function stopOtherModes() { if (cropping) setCropping(false); if (measuring) $("measure").click(); }
 
 function setStatus(text, error) { $("status").textContent = text; $("status").classList.toggle("err", !!error); }
 
@@ -111,6 +159,8 @@ function load(cloud, name, keepFull) {
       $("exports3d").hidden = false;
       $("exportsTour").hidden = false;
       bitmaps = {}; points = []; baseName = name.replace(/\.[^.]+$/, "");
+      layerBar.querySelector('[data-layer="draft"]').hidden = false;
+      Draft.open();
       const doors = SurwayEngine.countOpenings(plan, "door"), windows = SurwayEngine.countOpenings(plan, "window");
       $("stats").innerHTML = [
         ["Points", plan.n.toLocaleString()],
@@ -172,6 +222,7 @@ const toScreen = (p, r) => [r.x + (p[0] - plan.ox) / (plan.w * plan.res) * r.w, 
 const toPlan = (x, y, r) => [plan.ox + (x - r.x) / r.w * plan.w * plan.res, plan.oy + (r.y + r.h - y) / r.h * plan.h * plan.res];
 
 function paint(g, r, id, unit) {
+  if (id === "draft") { Draft.paint(g, r, unit, "solid"); return; }
   g.imageSmoothingEnabled = false;
   g.drawImage(bitmap(id), r.x, r.y, r.w, r.h);
   const stroke = (a, b, width, color) => { const p = toScreen(a, r), q = toScreen(b, r); g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); };
@@ -195,6 +246,8 @@ function draw() {
   if (!plan) return;
   const r = rect();
   paint(ctx, r, layer, 1);
+  if (layer !== "draft") Draft.paint(ctx, r, 1, dark ? "dark" : "light");
+  Draft.preview(ctx, r);
   // scale bar
   const ppm = r.w / (plan.w * plan.res), bar = ppm > 180 ? 0.5 : ppm > 60 ? 1 : ppm > 14 ? 5 : 20;
   ctx.fillStyle = dark ? "#fff" : "#10202f"; ctx.fillRect(16, ch - 22, bar * ppm, 3);
@@ -220,8 +273,8 @@ function draw() {
     ctx.font = "bold 13px sans-serif"; const tw = ctx.measureText(label).width;
     ctx.fillRect(mx - tw / 2 - 6, my - 11, tw + 12, 22); ctx.fillStyle = "#fff"; ctx.fillText(label, mx - tw / 2, my + 4.5);
   }
-  const info = SurwayEngine.LAYERS.find(l => l.id === layer);
-  $("caption").textContent = cropping ? "Drag a box round the part of the scan to keep, then press Apply crop." : measuring ? "Click two points to measure between them." : info.title + (info.bit && !plan.flags.some(f => f & info.bit) ? ". This scan has no points at that height." : ". Drag to pan, scroll to zoom.");
+  const info = layerInfo(layer);
+  $("caption").textContent = Draft.caption() ? Draft.caption() : cropping ? "Drag a box round the part of the scan to keep, then press Apply crop." : measuring ? "Click two points to measure between them." : info.title + (info.bit && !plan.flags.some(f => f & info.bit) ? ". This scan has no points at that height." : ". Drag to pan, scroll to zoom.");
 }
 function fit() { zoom = 1; pan = { x: 0, y: 0 }; draw(); }
 $("fit").onclick = fit;
@@ -231,7 +284,7 @@ function setCropping(on) {
   $("cropApply").hidden = !(on && cropBox);
   canvas.classList.toggle("measure", on || measuring);
 }
-$("crop").onclick = () => { if (!plan) return; if (measuring) $("measure").click(); setCropping(!cropping); draw(); };
+$("crop").onclick = () => { if (!plan) return; if (Draft.tool()) Draft.setTool(null); if (measuring) $("measure").click(); setCropping(!cropping); draw(); };
 $("cropApply").onclick = () => {
   if (!cropBox) return;
   const cut = SurwayEngine.crop(cloudNow, plan, cropBox, { yUp: $("yup").checked });
@@ -239,7 +292,7 @@ $("cropApply").onclick = () => {
   load(cut, baseName + ".x", true);
 };
 $("cropReset").onclick = () => { if (fullCloud) load(fullCloud, baseName + ".x"); };
-$("measure").onclick = () => { if (cropping) setCropping(false); measuring = !measuring; points = []; $("measure").classList.toggle("on", measuring); canvas.classList.toggle("measure", measuring); draw(); };
+$("measure").onclick = () => { if (Draft.tool()) Draft.setTool(null); if (cropping) setCropping(false); measuring = !measuring; points = []; $("measure").classList.toggle("on", measuring); canvas.classList.toggle("measure", measuring); draw(); };
 new ResizeObserver(draw).observe(canvas);
 
 // Pan, zoom, measure
@@ -248,13 +301,17 @@ canvas.addEventListener("pointerdown", e => {
   if (cropping && plan) { const b = canvas.getBoundingClientRect(), p = toPlan(e.clientX - b.left, e.clientY - b.top, rect()); cropBox = { a: p, b: p }; }
   dragging = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y }; moved = false; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener("pointermove", e => {
+  if (!dragging && plan && Draft.tool()) { const b = canvas.getBoundingClientRect(); Draft.move(toPlan(e.clientX - b.left, e.clientY - b.top, rect()), e); }
   if (!dragging) return;
   if (Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) > 4) moved = true;
   if (moved && cropping) { const b = canvas.getBoundingClientRect(); cropBox.b = toPlan(e.clientX - b.left, e.clientY - b.top, rect()); draw(); }
   else if (moved) { pan = { x: dragging.px + e.clientX - dragging.x, y: dragging.py + e.clientY - dragging.y }; draw(); }
 });
 canvas.addEventListener("pointerup", e => {
-  if (dragging && !moved && measuring && plan) {
+  if (dragging && !moved && plan && Draft.tool()) {
+    const b = canvas.getBoundingClientRect();
+    Draft.click(toPlan(e.clientX - b.left, e.clientY - b.top, rect()), e);
+  } else if (dragging && !moved && measuring && plan) {
     const b = canvas.getBoundingClientRect();
     if (points.length >= 2) points = [];
     points.push(toPlan(e.clientX - b.left, e.clientY - b.top, rect()));
@@ -331,7 +388,7 @@ $("xrayPng").onclick = () => { if (!mayDownload()) return; const c = xraySheet()
 function sheetCanvas(id, page, pages, scale) {
   const W = 2976, H = 2105, mm = W / 420;            // A3 landscape at 180 dots per inch
   const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const g = c.getContext("2d"), info = SurwayEngine.LAYERS.find(l => l.id === id), dark = XRAYS.includes(id);
+  const g = c.getContext("2d"), info = layerInfo(id), dark = XRAYS.includes(id);
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
   const m = 10 * mm, strip = 22 * mm, frame = { x: m, y: m, w: W - 2 * m, h: H - 2 * m - strip };
   // The drawing, centred in the frame at the chosen scale.
@@ -384,6 +441,7 @@ function pdfFromJpegs(pictures, w, h) {
 }
 async function makePdf() {
   const ids = SurwayEngine.LAYERS.map(l => l.id).filter(id => id !== "xfirst" || plan.upper);
+  if (Draft.count()) ids.unshift("draft");
   // The largest standard scale at which the whole drawing fits the sheet.
   const fitW = (420 - 30) / 1000, fitH = (297 - 52) / 1000, need = Math.max(plan.w * plan.res / fitW, plan.h * plan.res / fitH);
   const scale = [20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(v => v >= need) || 10000;
@@ -407,6 +465,8 @@ $("pdfAll").onclick = async () => {
   catch (e) { setStatus("The PDF could not be made.", true); }
   $("pdfAll").disabled = false;
 };
+$("draftPng").onclick = () => { if (mayDownload()) Draft.image().toBlob(b => save(b, baseName + " - floor plan.png"), "image/png"); };
+$("draftDxf").onclick = () => mayDownload() && save(new Blob([Draft.dxf()], { type: "application/dxf" }), baseName + " - floor plan.dxf");
 $("dxf").onclick = () => mayDownload() && save(new Blob([SurwayEngine.dxf(plan)], { type: "application/dxf" }), baseName + " - scan trace.dxf");
 // ---------- 3D viewer (SuperSplat, running from this site) ----------
 function splatBlob() { return new Blob([SurwayEngine.splatPLY(cloudNow, { yUp: $("yup").checked })], { type: "application/octet-stream" }); }
@@ -437,6 +497,8 @@ $("tour").onclick = () => {
   };
 };
 $("close3d").onclick = () => { $("viewer3d").hidden = true; $("frame3d").src = "about:blank"; };
+Draft.setup();
+SurwayAI.setup();
 if (location.hash === "#sample") $("house").click();
 </script>
 </body>

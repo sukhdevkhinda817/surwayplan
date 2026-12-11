@@ -210,3 +210,12 @@ img.mark { background: none; border-radius: 0; width: 34px; height: 34px; displa
 .usage { font-size: 13.5px; color: var(--muted); }
 .request { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #f7fafd; font-size: 14px; }
 .request p { margin: 4px 0 10px; }
+.layers.draw { background: #f7fafd; font-size: 13.5px; }
+.layers.draw strong { margin-right: 4px; }
+.layers.draw label { display: inline-flex; align-items: center; gap: 5px; color: var(--body); margin-left: 6px; }
+.layers.draw select, .layers.draw input { font: inherit; font-size: 13.5px; padding: 5px 6px; border: 1px solid #c5ced8; border-radius: 8px; background: #fff; }
+.layers.draw input { width: 74px; }
+.layers button:disabled { opacity: .45; cursor: default; }
+.layers button.ai { border-color: var(--blue); color: var(--blue); font-weight: 600; }
+.layers.draw input[type=number] { width: 74px !important; display: inline-block; }
+.layers.draw .gap { min-width: 8px; }
