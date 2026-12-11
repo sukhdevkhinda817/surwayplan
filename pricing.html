@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pricing — SurwayPlan</title>
-<meta name="description" content="SurwayPlan plans and prices: free web tool, Pro for a working surveyor, Team for a practice.">
+<meta name="description" content="SurwayPlan plans and prices: pay by the number of properties you draw up each month, from 1 free to 100.">
 <link rel="icon" type="image/png" href="logo.png">
 <link rel="stylesheet" href="style.css">
 <script src="account.js"></script>
@@ -17,8 +17,8 @@
 
 <section class="hero slim"><div class="wrap center">
   <div class="eyebrow">Pricing</div>
-  <h1>Pay for the drawings, not the hardware</h1>
-  <p class="lede">Start with a 14-day free trial of Pro. No card needed to start, and you can cancel a paid plan at any time.</p>
+  <h1>Pay for the properties you draw up</h1>
+  <p class="lede">Every plan has the same tools. Choose how many properties you need each month. Start with a 14-day free trial of Pro, no card needed, and cancel a paid plan at any time.</p>
   <div class="billing" role="group" aria-label="Billing period">
     <button id="byMonth" class="on" aria-pressed="true">Monthly</button><button id="byYear" aria-pressed="false">Yearly <em>2 months free</em></button>
   </div>
@@ -27,41 +27,52 @@
 <section class="tight"><div class="wrap">
   <div class="plans">
     <div class="plan">
-      <h3>Free</h3><p class="for">Try the web tool</p>
+      <h3>Free</h3><p class="for">Try it on a real job</p>
       <p class="price"><b>£0</b></p>
+      <p class="size"><strong>1 property</strong> a month</p>
       <a class="btn ghost" href="tool.html#sample">Open the web tool</a>
-      <ul><li>Scan to plan in the browser</li><li>Plan, x-ray and height slices on screen</li><li>3D viewer and dollhouse tour</li><li>Sample scan to practise on</li></ul>
+      <ul><li>Scan to plan in the browser</li><li>Plan, x-rays and height slices</li><li>3D viewer and dollhouse tour</li><li>Downloads for 1 property a month</li><li>Sample scan to practise on</li></ul>
     </div>
     <div class="plan best">
       <span class="tag">Most popular</span>
-      <h3>Pro</h3><p class="for">For a working surveyor</p>
-      <p class="price"><b data-price="pro"></b><span data-per></span></p>
-      <a class="btn" data-buy="pro" href="signup.html">Start free trial</a>
-      <ul><li>Everything in Free</li><li>Download plan images, DXF and 3D models</li><li>The SurwayPlan iPhone app when it is released</li><li>Your company name and logo on every sheet</li><li>Quantities, reports and brochures</li><li>Email support</li></ul>
+      <h3>Pro</h3><p class="for">For a working surveyor or agent</p>
+      <p class="price"><b data-price-of="proSize"></b><span data-per></span></p>
+      <label class="size">Properties a month<select id="proSize" data-size><option value="pro">5 properties</option><option value="pro10">10 properties</option></select></label>
+      <a class="btn" data-buy-of="proSize" href="signup.html">Start free trial</a>
+      <ul><li>Everything in Free</li><li>Plan images, DXF, PDF sheets and 3D models for every property in your plan</li><li>The SurwayPlan iPhone app when it is released</li><li>Your company name and logo on every sheet</li><li>Reports and brochures</li><li>Email support</li></ul>
     </div>
     <div class="plan">
-      <h3>Team</h3><p class="for">For a practice, up to 5 people</p>
-      <p class="price"><b data-price="team"></b><span data-per></span></p>
-      <a class="btn ghost" data-buy="team" href="signup.html">Start free trial</a>
-      <ul><li>Everything in Pro</li><li>Up to 5 people on one bill</li><li>One company title block for everyone</li><li>Priority support</li></ul>
+      <h3>Team</h3><p class="for">For a practice or a busy agency</p>
+      <p class="price"><b data-price-of="teamSize"></b><span data-per></span></p>
+      <label class="size">Properties a month<select id="teamSize" data-size><option value="team">20 properties</option><option value="team40">40 properties</option><option value="team60">60 properties</option><option value="team100">100 properties</option></select></label>
+      <a class="btn ghost" data-buy-of="teamSize" href="signup.html">Start free trial</a>
+      <ul><li>Everything in Pro</li><li>Up to 5 people on one bill, 10 on the two largest sizes</li><li>One company title block for everyone</li><li>Priority support</li></ul>
     </div>
   </div>
-  <p class="fine center" style="margin-top:22px">Prices are examples while the site is in test mode. The iPhone app is in private testing.</p>
+  <p class="fine center" style="margin-top:22px">A property counts the first time you download something for it. After that, every download for the same property is included, and looking on screen is always free. The site is in test mode, so no real payment is taken.</p>
 </div></section>
 
 <section class="wash"><div class="wrap">
+  <h2 class="center">All seven plans</h2>
+  <table class="files compare-table" id="allPlans">
+    <tr><th>Plan</th><th>Properties a month</th><th>Price</th><th>For each property</th><th>People</th></tr>
+  </table>
+</div></section>
+
+<section><div class="wrap">
   <h2 class="center">What each plan includes</h2>
   <table class="files compare-table">
     <tr><th>Feature</th><th>Free</th><th>Pro</th><th>Team</th></tr>
+    <tr><td>Properties a month</td><td>1</td><td>5 or 10</td><td>20, 40, 60 or 100</td></tr>
     <tr><td>Scan to plan in the browser</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
     <tr><td>3D viewer and client tour</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-    <tr><td>Download plan image, DXF, 3D model</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Download plan image, DXF, PDF, 3D model</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
     <tr><td>iPhone app (when released)</td><td>No</td><td>Yes</td><td>Yes</td></tr>
     <tr><td>Company title block and logo</td><td>No</td><td>Yes</td><td>Yes</td></tr>
-    <tr><td>People</td><td>1</td><td>1</td><td>Up to 5</td></tr>
+    <tr><td>People</td><td>1</td><td>1</td><td>Up to 5 or 10</td></tr>
     <tr><td>Support</td><td>FAQs</td><td>Email</td><td>Priority</td></tr>
   </table>
-  <p class="center" style="margin-top:26px">Questions? See the <a href="faqs.html">FAQs</a> or <a href="contact.html">get in touch</a>.</p>
+  <p class="center" style="margin-top:26px">Need a plan drawn for you instead? <a href="contact.html?topic=plan">Request a floor plan</a>. Questions? See the <a href="faqs.html">FAQs</a> or <a href="contact.html">get in touch</a>.</p>
 </div></section>
 
 <footer><div class="wrap foot">
@@ -72,22 +83,35 @@
 <script>
 const A = SurwayAccount;
 let period = "month";
+const per = () => (period === "year" ? " a year" : " a month");
 function show() {
-  document.querySelectorAll("[data-price]").forEach((el) => (el.textContent = A.money(A.PLANS[el.dataset.price][period])));
-  document.querySelectorAll("[data-per]").forEach((el) => (el.textContent = period === "year" ? " a year" : " a month"));
+  document.querySelectorAll("[data-price-of]").forEach((el) => (el.textContent = A.money(A.PLANS[document.getElementById(el.dataset.priceOf).value][period])));
+  document.querySelectorAll("[data-per]").forEach((el) => (el.textContent = per()));
   const s = A.standing();
-  document.querySelectorAll("[data-buy]").forEach((el) => {
-    const plan = el.dataset.buy, pay = "checkout.html?plan=" + plan + "&period=" + period;
+  document.querySelectorAll("[data-buy-of]").forEach((el) => {
+    const plan = document.getElementById(el.dataset.buyOf).value, pay = "checkout.html?plan=" + plan + "&period=" + period;
     if (!s.signedIn) { el.textContent = "Start free trial"; el.href = "signup.html?next=" + encodeURIComponent(pay); }
     else if (s.paid && s.plan === plan && s.period === period) { el.textContent = "Your plan"; el.href = "account.html"; }
     else { el.textContent = s.paid ? "Switch to " + A.PLANS[plan].name : "Subscribe to " + A.PLANS[plan].name; el.href = pay; }
   });
+  const table = document.getElementById("allPlans");
+  while (table.rows.length > 1) table.deleteRow(1);
+  for (const [id, p] of Object.entries(A.PLANS)) {
+    const each = p[period] / (p.listings * (period === "year" ? 12 : 1));
+    const cells = [p.name, p.listings, p[period] ? A.money(p[period]) + per() : "£0", p[period] ? "£" + each.toFixed(2) : "Free", p.people === 1 ? "1" : "Up to " + p.people];
+    const row = table.insertRow();
+    cells.forEach((t) => (row.insertCell().textContent = t));
+    if (s.paid && s.plan === id) row.className = "mine";
+  }
   for (const [id, p] of [["byMonth", "month"], ["byYear", "year"]]) {
     const b = document.getElementById(id); b.classList.toggle("on", p === period); b.setAttribute("aria-pressed", p === period);
   }
 }
 document.getElementById("byMonth").onclick = () => { period = "month"; show(); };
 document.getElementById("byYear").onclick = () => { period = "year"; show(); };
+document.querySelectorAll("[data-size]").forEach((el) => (el.onchange = show));
+// Open on the size the person already has.
+{ const s = A.standing(); if (s.paid) document.querySelectorAll("[data-size]").forEach((el) => { if ([...el.options].some((o) => o.value === s.plan)) el.value = s.plan; }); }
 show();
 </script>
 </body>

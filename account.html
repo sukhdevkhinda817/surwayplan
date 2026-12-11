@@ -23,6 +23,7 @@
     <h2>Your plan</h2>
     <p class="planline"><b id="planName"></b> <span id="planState"></span></p>
     <p id="planNote" class="sub"></p>
+    <p id="planUse" class="sub"></p>
     <div class="row" id="planActions"></div>
   </section>
 
@@ -96,6 +97,8 @@ function render() {
   const link = (text, href, ghost) => { const a = document.createElement("a"); a.className = "btn small" + (ghost ? " ghost" : ""); a.textContent = text; a.href = href; act.append(a); };
   const button = (text, fn) => { const b = document.createElement("button"); b.className = "btn small ghost"; b.textContent = text; b.onclick = fn; act.append(b); };
   $("planName").textContent = "SurwayPlan " + s.name;
+  const use = A.allowance();
+  $("planUse").textContent = use.used + " of " + use.limit + (use.limit === 1 ? " property" : " properties") + " used this month. The count starts again on " + A.date(use.resets) + "." + (use.items.length ? " Counted so far: " + use.items.map((i) => i.title).join(", ") + "." : "");
   if (s.paid) {
     $("planState").textContent = A.money(s.price) + (s.period === "year" ? " a year" : " a month") + ", card ending " + s.last4;
     if (s.cancelled) {
@@ -108,11 +111,11 @@ function render() {
     }
   } else if (s.trial) {
     $("planState").textContent = s.daysLeft + (s.daysLeft === 1 ? " day" : " days") + " left";
-    $("planNote").textContent = "Your free trial ends on " + A.date(s.trialEnds) + ". Subscribe to keep downloads after that.";
+    $("planNote").textContent = "Your free trial ends on " + A.date(s.trialEnds) + ". After that you move to Free, with downloads for 1 property a month.";
     link("Subscribe", "pricing.html");
   } else {
     $("planState").textContent = "";
-    $("planNote").textContent = (s.trialOver ? "Your free trial has ended. " : "") + "You can use the web tool on screen. Subscribe to download plans, DXF files and 3D models.";
+    $("planNote").textContent = (s.trialOver ? "Your free trial has ended. " : "") + "Free covers downloads for 1 property a month. Subscribe when you need more.";
     link("See plans", "pricing.html");
   }
   const rows = $("payments").querySelector("tbody"); rows.innerHTML = "";

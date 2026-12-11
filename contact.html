@@ -19,7 +19,7 @@
 <section class="tight"><div class="wrap pay">
   <form class="panel" id="form" novalidate>
     <label>Your name<input id="name" autocomplete="name" required></label>
-    <label>What is it about?<select id="topic"><option>A question before subscribing</option><option>Help with my account or payment</option><option>Help with a scan or a plan</option><option>The iPhone app</option><option>Something else</option></select></label>
+    <label>What is it about?<select id="topic"><option>A question before subscribing</option><option>Help with my account or payment</option><option>Help with a scan or a plan</option><option data-topic="plan">Request a floor plan drawn for me</option><option data-topic="photos">Request object removal from photos (30p an image)</option><option>The iPhone app</option><option>Something else</option></select></label>
     <label>Message<textarea id="message" rows="6" required></textarea><small>Please do not send card details or passwords.</small></label>
     <p id="msg" class="msg" role="alert"></p>
     <button class="btn wide">Write the email</button>
@@ -41,6 +41,11 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const user = SurwayAccount.current(); if (user) $("name").value = user.name;
+const asked = new URLSearchParams(location.search).get("topic"), pick = asked && document.querySelector('option[data-topic="' + asked.replace(/[^a-z]/g, "") + '"]');
+if (pick) {
+  pick.selected = true;
+  $("message").placeholder = asked === "plan" ? "Tell us the address or job name, how many floors, and what you need drawn. Attach the scan file to the email before you send it." : "Tell us how many photos and what should be removed. Attach the photos to the email before you send it.";
+}
 $("form").onsubmit = (e) => {
   e.preventDefault();
   const name = $("name").value.trim(), message = $("message").value.trim(), msg = $("msg");

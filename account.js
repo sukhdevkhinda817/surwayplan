@@ -8,12 +8,18 @@
   const KEY = "surwayplan.accounts", SESSION = "surwayplan.session";
   const DAY = 86400000;
 
-  // Example prices in pounds. Change them here and every page follows.
+  // Prices in pounds and the number of properties ("listings") each plan covers in a month.
+  // Change them here and every page follows. A year costs ten months.
   const PLANS = {
-    free: { name: "Free", month: 0, year: 0, line: "Try the web tool" },
-    pro: { name: "Pro", month: 19, year: 190, line: "For a working surveyor" },
-    team: { name: "Team", month: 49, year: 490, line: "For a practice, up to 5 people" }
+    free: { name: "Free", group: "free", listings: 1, people: 1, month: 0, year: 0 },
+    pro: { name: "Pro 5", group: "pro", listings: 5, people: 1, month: 19, year: 190 },
+    pro10: { name: "Pro 10", group: "pro", listings: 10, people: 1, month: 38, year: 380 },
+    team: { name: "Team 20", group: "team", listings: 20, people: 5, month: 65, year: 650 },
+    team40: { name: "Team 40", group: "team", listings: 40, people: 5, month: 100, year: 1000 },
+    team60: { name: "Team 60", group: "team", listings: 60, people: 10, month: 150, year: 1500 },
+    team100: { name: "Team 100", group: "team", listings: 100, people: 10, month: 240, year: 2400 }
   };
+  const GUEST = "surwayplan.guest";
   const TRIAL_DAYS = 14;
   // The only card numbers test mode takes. Anything else is refused and nothing typed is kept.
   const TEST_CARDS = { "4242424242424242": "ok", "4000000000000002": "declined" };
@@ -85,6 +91,32 @@
                daysLeft: Math.ceil((user.trialEnds - Date.now()) / DAY), trialEnds: user.trialEnds };
     }
     return { plan: "free", name: "Free", paid: false, trial: false, signedIn: true, trialOver: true };
+  }
+
+  // ---------- Properties used this month ----------
+  // A property counts the first time something is downloaded for it; after that every download
+  // for the same property is free. The count starts again each month: on the day of the month a
+  // paid plan began, or on the 1st for the free plan and the trial.
+  function monthStart(user) {
+    if (user && user.sub) {
+      let t = user.sub.started, next;
+      while ((next = addPeriod(t, "month")) <= Date.now()) t = next;
+      return t;
+    }
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  }
+  function usageOf(user) {
+    let u;
+    if (user) u = user.usage;
+    else { try { u = JSON.parse(localStorage.getItem(GUEST) || "null"); } catch (e) { u = null; } }
+    const from = monthStart(user);
+    return u && u.from === from ? u : { from, items: {} };
+  }
+  function allowance(user = current()) {
+    const s = standing(user), u = usageOf(user), limit = PLANS[s.plan].listings, used = Object.keys(u.items).length;
+    return { limit, used, left: Math.max(0, limit - used), resets: addPeriod(u.from, "month"), plan: s.plan,
+             items: Object.values(u.items).sort((a, b) => b.time - a.time) };
   }
 
   function change(edit) {
@@ -180,8 +212,25 @@
       localStorage.removeItem(SESSION);
     },
 
-    // Downloads from the web tool are part of Pro and Team, and of the free trial.
-    can(what) { return what === "export" ? standing().plan !== "free" : true; },
+    allowance,
+    // Downloads are allowed for a property already counted this month, or while the plan has
+    // properties left. The built-in samples never count.
+    can(what, key) {
+      if (what !== "export" || !key) return true;
+      const a = allowance(), u = usageOf(current());
+      return !!u.items[key] || a.left > 0;
+    },
+    // Counts a property against this month. Returns false when the plan has none left.
+    useListing(key, title) {
+      if (!key) return true;
+      const user = current(), u = usageOf(user);
+      if (!u.items[key]) {
+        if (allowance(user).left <= 0) return false;
+        u.items[key] = { title: String(title || "Scan").slice(0, 80), time: Date.now() };
+        if (user) change((x) => { x.usage = u; }); else localStorage.setItem(GUEST, JSON.stringify(u));
+      }
+      return true;
+    },
 
     money(pounds) { return "£" + (Number.isInteger(pounds) ? pounds : pounds.toFixed(2)); },
     date(time) { return new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }); }

@@ -555,7 +555,7 @@ const SurwayEngine = (() => {
       if (hgt > 0.45 && hgt < 0.55) flags[idx] |= 1;
       if (hgt > 1.0 && hgt < 1.1) flags[idx] |= 2;
       if (hgt > 1.55 && hgt < 1.65) flags[idx] |= 4;
-      if (hgt > 2.0 && hgt < 2.1) flags[idx] |= 8;
+      if (hgt > 2.95 && hgt < 3.05) flags[idx] |= 8;
       if (Math.abs(hgt) < 0.06) flags[idx] |= 16;
     }
     const layers = new Uint8Array(w * h);
@@ -658,11 +658,9 @@ const SurwayEngine = (() => {
     { id: "xray", name: "X-ray ground", title: "X-ray of the ground floor: scan points between floor and ceiling, nothing drawn on top", sheet: "x-ray ground floor" },
     { id: "xfirst", name: "X-ray first", title: "X-ray of the first floor: scan points between its floor and ceiling, nothing drawn on top", sheet: "x-ray first floor" },
     { id: "site", name: "X-ray top", title: "X-ray top plan: every scan point seen from above, nothing drawn on top", sheet: "x-ray top plan" },
-    { id: "s500", name: "500", title: "Slice 500 mm above floor", bit: 1 },
     { id: "s1050", name: "1050", title: "Slice 1050 mm above floor", bit: 2 },
-    { id: "s1600", name: "1600", title: "Slice 1600 mm above floor", bit: 4 },
-    { id: "s2050", name: "2050", title: "Slice 2050 mm above floor", bit: 8 },
-    { id: "both", name: "Both", title: "Slices 500 mm (red) and 1050 mm (blue)" },
+    { id: "s3000", name: "3000", title: "Slice 3000 mm above floor", bit: 8 },
+    { id: "both", name: "Both", title: "Slices 1050 mm (blue) and 3000 mm (red)" },
   ];
 
   // One pixel per grid cell, plan +y at the top.
@@ -697,7 +695,7 @@ const SurwayEngine = (() => {
           if (layers[i] >= 12) { r = g = b = 15; }
           else if (xray[i] > 0) { r = g = b = 255 - Math.min(70, 70 * Math.log(1 + xray[i]) / peakLog); }
         } else if (layerId === "both") {
-          const lo = flags[i] & 1, mid = flags[i] & 2;
+          const lo = flags[i] & 8, mid = flags[i] & 2;
           if (lo && mid) { r = g = b = 40; } else if (lo) { r = 230; g = 60; b = 60; } else if (mid) { r = 30; g = 90; b = 230; }
         } else if (flags[i] & bit) { r = g = b = 20; }
         const o = row + x * 4;
@@ -708,7 +706,7 @@ const SurwayEngine = (() => {
   }
 
   function dxf(plan) {
-    const layers = [["A-WALL-TRACE", 7], ["A-GLAZ", 5], ["A-DOOR", 30], ["Z-PC-SLICE-500", 4], ["Z-PC-SLICE-1050", 8]];
+    const layers = [["A-WALL-TRACE", 7], ["A-GLAZ", 5], ["A-DOOR", 30], ["Z-PC-SLICE-1050", 8], ["Z-PC-SLICE-3000", 4]];
     const f = m => (m * 1000).toFixed(1);
     const out = ["0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n", `0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n${layers.length}\n`];
     for (const [name, color] of layers) out.push(`0\nLAYER\n2\n${name}\n70\n0\n62\n${color}\n6\nCONTINUOUS\n`);
@@ -726,8 +724,8 @@ const SurwayEngine = (() => {
         if (k++ % step === 0) out.push(`0\nPOINT\n8\n${layer}\n10\n${f(plan.ox + (x + 0.5) * plan.res)}\n20\n${f(plan.oy + (y + 0.5) * plan.res)}\n30\n0.0\n`);
       }
     };
-    points(1, "Z-PC-SLICE-500");
     points(2, "Z-PC-SLICE-1050");
+    points(8, "Z-PC-SLICE-3000");
     out.push("0\nENDSEC\n0\nEOF\n");
     return out.join("");
   }
