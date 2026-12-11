@@ -201,3 +201,4 @@ footer .foot strong { color: var(--ink); }
 .hero.slim .wrap { display: block; }
 
 img.mark { background: none; border-radius: 0; width: 34px; height: 34px; display: block; }
+.layers button.go { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }

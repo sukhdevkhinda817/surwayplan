@@ -414,11 +414,39 @@ const SurwayEngine = (() => {
     const smooth = i => hist[Math.max(0, i - 1)] + hist[i] + hist[Math.min(nb - 1, i + 1)];
     const peak = (a, b) => { const lo = Math.max(0, Math.min(nb - 1, a)), hi = Math.max(0, Math.min(nb - 1, b)); let best = lo; for (let i = lo; i <= hi; i++) if (smooth(i) > smooth(best)) best = i; return best; };
     const low = level(0.005), high = level(0.995);
-    const floorBin = peak(low, low + Math.max(5, Math.floor((high - low) * 0.35)));
+    let floorBin = peak(low, low + Math.max(5, Math.floor((high - low) * 0.35)));
+    // A real floor has almost nothing under it. If a good share of the scan lies well below
+    // the level found (it was a busy band of wall, not the floor), look again lower down.
+    for (let tries = 0; tries < 30; tries++) {
+      const under = floorBin - 13;
+      if (under <= low) break;
+      let below = 0;
+      for (let i = 0; i < under; i++) below += hist[i];
+      if (below < count * 0.08) break;
+      floorBin = peak(low, under);
+    }
     const floorZ = zmin + (floorBin + 0.5) * bin;
     let ceiling = null;
-    const from = floorBin + Math.floor(1.8 / 0.02);
-    if (from < high) { const c = peak(from, high); if (smooth(c) * 20 > smooth(floorBin)) ceiling = (c - floorBin) * 0.02; }
+    const from = floorBin + 90, upTo = Math.min(high, floorBin + 180);   // 1.8 to 3.6 m above the floor
+    // The ceiling is the first strong level above head height, not always the strongest: in a
+    // house with two storeys the floor above can be busier than the ceiling under it.
+    const firstPeak = (a, b) => {
+      const top = peak(a, b), need = smooth(top) * 0.5;
+      for (let i = Math.max(1, a); i <= Math.min(nb - 2, b); i++) if (smooth(i) >= need && smooth(i) >= smooth(i - 1) && smooth(i) >= smooth(i + 1)) return i;
+      return top;
+    };
+    if (from < upTo) { const c = firstPeak(from, upTo); if (smooth(c) * 20 > smooth(floorBin)) ceiling = (c - floorBin) * 0.02; }
+    // A storey above: another floor a little over the ground-floor ceiling, with headroom above it.
+    let upper = null;
+    {
+      const g = floorBin + Math.round((ceiling ?? 2.6) / 0.02), first = g + 6, uf = peak(first, g + 40);
+      if (uf > first && high - uf > 75 && smooth(uf) * 12 > smooth(floorBin)) {
+        let uc = null;
+        const a = uf + 90, b = Math.min(high, uf + 180);
+        if (a < b) { const c = firstPeak(a, b); if (smooth(c) * 20 > smooth(uf)) uc = (c - uf) * 0.02; }
+        upper = { floor: (uf - floorBin) * 0.02, ceiling: uc };
+      }
+    }
 
     // Squaring: keep the angle at which the wall points pile up into the sharpest lines.
     const pick = (lo, hi) => {
@@ -460,12 +488,23 @@ const SurwayEngine = (() => {
     const extents = deg => {
       const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      // The whole scan is kept, at every height. Only a few far-off stray points (2 in 10,000
+      // at each edge) are left outside, so one reflection cannot shrink everything else.
       for (let i = 0; i < count; i++) {
-        const h = zs[i] - floorZ;
-        if (h < -0.1 || h > 3.2) continue;
         const xr = xs[i] * c + ys[i] * s, yr = -xs[i] * s + ys[i] * c;
         if (xr < minX) minX = xr; if (xr > maxX) maxX = xr; if (yr < minY) minY = yr; if (yr > maxY) maxY = yr;
       }
+      if (!(maxX > minX) || !(maxY > minY)) return { minX, maxX, minY, maxY };
+      const nbx = Math.min(40000, Math.ceil((maxX - minX) / 0.05) + 1), nby = Math.min(40000, Math.ceil((maxY - minY) / 0.05) + 1);
+      const kx = (nbx - 1) / (maxX - minX), ky = (nby - 1) / (maxY - minY), cxs = new Uint32Array(nbx), cys = new Uint32Array(nby);
+      for (let i = 0; i < count; i++) { cxs[Math.floor((xs[i] * c + ys[i] * s - minX) * kx)]++; cys[Math.floor((-xs[i] * s + ys[i] * c - minY) * ky)]++; }
+      const trim = (bins, lo, k) => {
+        const allow = count * 0.0002; let a = 0, b = bins.length - 1, acc = 0;
+        while (a < b && acc + bins[a] <= allow) acc += bins[a++];
+        acc = 0; while (b > a && acc + bins[b] <= allow) acc += bins[b--];
+        return [lo + a / k, lo + (b + 1) / k];
+      };
+      [minX, maxX] = trim(cxs, minX, kx); [minY, maxY] = trim(cys, minY, ky);
       return { minX, maxX, minY, maxY };
     };
     let ext = extents(best);
@@ -476,11 +515,12 @@ const SurwayEngine = (() => {
     const pad = 0.3;
     const spanX = ext.maxX - ext.minX + 2 * pad, spanY = ext.maxY - ext.minY + 2 * pad;
     let res = 0.02;
-    if (spanX * spanY / (res * res) > 6e6) res = Math.ceil(Math.sqrt(spanX * spanY / 6e6) * 100) / 100;
+    if (spanX * spanY / (res * res) > 12e6) res = Math.ceil(Math.sqrt(spanX * spanY / 12e6) * 100) / 100;
     const w = Math.ceil(spanX / res) + 1, h = Math.ceil(spanY / res) + 1;
     const ox = ext.minX - pad, oy = ext.minY - pad;
 
-    const site = new Uint16Array(w * h);
+    const site = new Uint16Array(w * h), xrayUp = upper ? new Uint16Array(w * h) : null;
+    const upLow = upper ? upper.floor + 0.15 : 0, upHigh = upper ? upper.floor + (upper.ceiling ?? 2.5) - 0.15 : 0;
     const xray = new Uint16Array(w * h), layerBits = new Uint32Array(w * h), flags = new Uint8Array(w * h);
     const top = Math.min(2.5, (ceiling ?? 2.65) - 0.15);
     const a = best * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
@@ -492,6 +532,7 @@ const SurwayEngine = (() => {
       const idx = iy * w + ix;
       // The site x-ray counts every point, whatever its height: roofs, trees and ground included.
       if (site[idx] < 65535) site[idx]++;
+      if (xrayUp && hgt > upLow && hgt < upHigh && xrayUp[idx] < 65535) xrayUp[idx]++;
       if (hgt < -0.1 || hgt > 3.2) continue;
       if (hgt > 0.15 && hgt < top && xray[idx] < 65535) xray[idx]++;
       if (hgt >= 0.2 && hgt < 2.1) layerBits[idx] |= 1 << Math.min(18, Math.floor((hgt - 0.2) / 0.1));
@@ -529,7 +570,7 @@ const SurwayEngine = (() => {
     for (const g of gaps(horizontal, flagsT, h, w, near, res)) { const y = oy + (g.pos + 0.5) * res; openings.push({ kind: g.kind, a: [ox + g.s * res, y], b: [ox + (g.e + 1) * res, y] }); }
 
     return { n: count, rotation: best, floorZ, ceiling, res, ox, oy, w, h, area: floorCells * 9 * res * res,
-             segments, openings, xray, site, layers, flags };
+             segments, openings, xray, xrayUp, upper, site, layers, flags };
   }
 
   // Runs along the rows direction (constant column) in a w x h grid.
@@ -598,8 +639,9 @@ const SurwayEngine = (() => {
 
   const LAYERS = [
     { id: "plan", name: "Plan", title: "Floor plan from the scan" },
-    { id: "xray", name: "X-ray", title: "X-ray plan with traced wall faces" },
-    { id: "site", name: "Site x-ray", title: "X-ray site plan: every point seen from above, white on black" },
+    { id: "xray", name: "X-ray ground", title: "X-ray of the ground floor: scan points between floor and ceiling, nothing drawn on top", sheet: "x-ray ground floor" },
+    { id: "xfirst", name: "X-ray first", title: "X-ray of the first floor: scan points between its floor and ceiling, nothing drawn on top", sheet: "x-ray first floor" },
+    { id: "site", name: "X-ray top", title: "X-ray top plan: every scan point seen from above, nothing drawn on top", sheet: "x-ray top plan" },
     { id: "s500", name: "500", title: "Slice 500 mm above floor", bit: 1 },
     { id: "s1050", name: "1050", title: "Slice 1050 mm above floor", bit: 2 },
     { id: "s1600", name: "1600", title: "Slice 1600 mm above floor", bit: 4 },
@@ -612,12 +654,12 @@ const SurwayEngine = (() => {
     const { w, h, xray, layers, flags } = plan;
     const img = new ImageData(w, h), px = img.data;
     let peakLog = 1;
-    if (layerId === "plan" || layerId === "xray") { let m = 1; for (let i = 0; i < xray.length; i++) if (xray[i] > m) m = xray[i]; peakLog = Math.log(1 + m); }
+    if (layerId === "plan") { let m = 1; for (let i = 0; i < xray.length; i++) if (xray[i] > m) m = xray[i]; peakLog = Math.log(1 + m); }
     const bit = (LAYERS.find(l => l.id === layerId) || {}).bit || 0;
-    if (layerId === "site") {
-      // Brightness follows the logarithm of how many points fall in each cell, so thin ground
-      // and dense walls both show. The top 0.1% of cells are treated as full white.
-      const site = plan.site, counts = new Uint32Array(65536);
+    if (layerId === "site" || layerId === "xray" || layerId === "xfirst") {
+      // Pure x-ray, white on black. Brightness follows the logarithm of how many points fall in
+      // each cell, so thin ground and dense walls both show. The top 0.1% of cells are full white.
+      const site = layerId === "site" ? plan.site : layerId === "xray" ? xray : (plan.xrayUp || new Uint16Array(w * h)), counts = new Uint32Array(65536);
       let filled = 0;
       for (let i = 0; i < site.length; i++) if (site[i]) { counts[site[i]]++; filled++; }
       let top = 1, acc = 0;
@@ -638,8 +680,6 @@ const SurwayEngine = (() => {
         if (layerId === "plan") {
           if (layers[i] >= 12) { r = g = b = 15; }
           else if (xray[i] > 0) { r = g = b = 255 - Math.min(70, 70 * Math.log(1 + xray[i]) / peakLog); }
-        } else if (layerId === "xray") {
-          r = g = b = 255 - Math.min(255, 255 * Math.log(1 + xray[i]) / peakLog);
         } else if (layerId === "both") {
           const lo = flags[i] & 1, mid = flags[i] & 2;
           if (lo && mid) { r = g = b = 40; } else if (lo) { r = 230; g = 60; b = 60; } else if (mid) { r = 30; g = 90; b = 230; }
@@ -695,7 +735,28 @@ const SurwayEngine = (() => {
     return n;
   }
 
-  return { parse, sample, build, image, dxf, countOpenings, splatPLY, LAYERS };
+  // Keeps only the points inside a rectangle drawn on the plan (box.a and box.b are opposite
+  // corners in plan metres). The result is a new cloud to build a plan from.
+  function crop(cloud, plan, box, options = {}) {
+    const a = plan.rotation * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const x0 = Math.min(box.a[0], box.b[0]), x1 = Math.max(box.a[0], box.b[0]), y0 = Math.min(box.a[1], box.b[1]), y1 = Math.max(box.a[1], box.b[1]);
+    const keep = new Uint32Array(cloud.n);
+    let n = 0;
+    for (let i = 0; i < cloud.n; i++) {
+      const px = cloud.x[i], py = options.yUp ? -cloud.z[i] : cloud.y[i];
+      const xr = px * ca + py * sa, yr = -px * sa + py * ca;
+      if (xr >= x0 && xr <= x1 && yr >= y0 && yr <= y1) keep[n++] = i;
+    }
+    const x = new Float32Array(n), y = new Float32Array(n), z = new Float32Array(n), rgb = cloud.rgb ? new Uint8Array(n * 3) : null;
+    for (let k = 0; k < n; k++) {
+      const i = keep[k];
+      x[k] = cloud.x[i]; y[k] = cloud.y[i]; z[k] = cloud.z[i];
+      if (rgb) { rgb[k * 3] = cloud.rgb[i * 3]; rgb[k * 3 + 1] = cloud.rgb[i * 3 + 1]; rgb[k * 3 + 2] = cloud.rgb[i * 3 + 2]; }
+    }
+    return { x, y, z, n, rgb, coloured: cloud.coloured, total: cloud.total, origin: cloud.origin };
+  }
+
+  return { parse, sample, build, image, crop, dxf, countOpenings, splatPLY, LAYERS };
 })();
 
 // Also reachable as window.SurwayEngine, for pages that load this file on demand.

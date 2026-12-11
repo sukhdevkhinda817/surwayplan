@@ -35,7 +35,7 @@
     <div class="row" id="exports" hidden>
       <button class="btn small" id="png">Download plan image</button>
       <button class="btn ghost small" id="dxf">Download DXF</button>
-      <button class="btn ghost small" id="xrayPng">Download x-ray site plan</button>
+      <button class="btn ghost small" id="xrayPng">Download x-ray image</button>
     </div>
     <div class="row" id="exports3d" hidden>
       <button class="btn small" id="view3d">View in 3D</button>
@@ -48,7 +48,7 @@
   </aside>
 
   <section class="stage" style="padding:0">
-    <div class="layers" id="layers"><span class="gap"></span><button id="measure">Measure</button><button id="fit">Fit</button></div>
+    <div class="layers" id="layers"><span class="gap"></span><button id="cropApply" class="go" hidden>Apply crop</button><button id="cropReset" hidden>Show full scan</button><button id="crop">Crop</button><button id="measure">Measure</button><button id="fit">Fit</button></div>
     <div class="view">
       <canvas id="canvas"></canvas>
       <div class="empty" id="empty"><div><strong style="color:var(--ink);font-size:18px">No scan open yet</strong><br>Choose a point cloud on the left, or try the sample flat.</div></div>
@@ -71,7 +71,8 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d");
-let cloudNow = null, splatUrl = null;
+let cloudNow = null, splatUrl = null, fullCloud = null, cropping = false, cropBox = null;
+const XRAYS = ["xray", "xfirst", "site"];
 let plan = null, layer = "plan", bitmaps = {}, zoom = 1, pan = { x: 0, y: 0 }, measuring = false, points = [], baseName = "scan";
 
 // Layer buttons
@@ -85,13 +86,20 @@ SurwayEngine.LAYERS.slice().reverse().forEach(l => {
 
 function setStatus(text, error) { $("status").textContent = text; $("status").classList.toggle("err", !!error); }
 
-function load(cloud, name) {
+function load(cloud, name, keepFull) {
   setStatus("Squaring the scan and tracing walls…");
   setTimeout(() => {
     try {
       const t0 = performance.now();
       plan = SurwayEngine.build(cloud, { yUp: $("yup").checked });
       cloudNow = cloud;
+      if (!keepFull) fullCloud = cloud;
+      cropBox = null; setCropping(false);
+      $("cropReset").hidden = cloudNow === fullCloud;
+      // The first-floor x-ray only appears when the scan has a storey above the ground floor.
+      const firstButton = layerBar.querySelector('[data-layer="xfirst"]');
+      firstButton.hidden = !plan.upper;
+      if (!plan.upper && layer === "xfirst") { layer = "xray"; layerBar.querySelectorAll("[data-layer]").forEach(x => x.classList.toggle("on", x.dataset.layer === layer)); }
       $("exports3d").hidden = false;
       $("exportsTour").hidden = false;
       bitmaps = {}; points = []; baseName = name.replace(/\.[^.]+$/, "");
@@ -102,6 +110,7 @@ function load(cloud, name) {
         ["Overall extent", (plan.w * plan.res - 0.6).toFixed(2) + " × " + (plan.h * plan.res - 0.6).toFixed(2) + " m"],
         ["Scanned floor", plan.area.toFixed(1) + " m²"],
         ["Ceiling height", plan.ceiling ? plan.ceiling.toFixed(2) + " m" : "not found"],
+        ["First floor", plan.upper ? "found, " + plan.upper.floor.toFixed(2) + " m above ground floor" : "not found"],
         ["Wall faces", plan.segments.length],
         ["Doors / windows", doors + " / " + windows],
       ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
@@ -155,7 +164,7 @@ function paint(g, r, id, unit) {
       if (o.kind === "window") { stroke(o.a, o.b, wall, "#fff"); stroke(o.a, o.b, 2 * unit, "#1a66e6"); }
       else stroke(o.a, o.b, 1.5 * unit, "#8c8c8c");
     }
-  } else if (id !== "site") {
+  } else if (!XRAYS.includes(id)) {
     for (const s of plan.segments) stroke(s.a, s.b, 1.2 * unit, "#e61a1a");
   }
 }
@@ -164,7 +173,7 @@ function draw() {
   const dpr = window.devicePixelRatio || 1, cw = canvas.clientWidth, ch = canvas.clientHeight;
   if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) { canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const dark = plan && layer === "site";
+  const dark = plan && XRAYS.includes(layer);
   ctx.fillStyle = dark ? "#000" : "#fff"; ctx.fillRect(0, 0, cw, ch);
   if (!plan) return;
   const r = rect();
@@ -173,6 +182,16 @@ function draw() {
   const ppm = r.w / (plan.w * plan.res), bar = ppm > 180 ? 0.5 : ppm > 60 ? 1 : ppm > 14 ? 5 : 20;
   ctx.fillStyle = dark ? "#fff" : "#10202f"; ctx.fillRect(16, ch - 22, bar * ppm, 3);
   ctx.font = "12px sans-serif"; ctx.fillText(bar + " m", 16, ch - 28);
+  // crop rectangle
+  if (cropBox) {
+    const p = toScreen(cropBox.a, r), q = toScreen(cropBox.b, r);
+    const x = Math.min(p[0], q[0]), y = Math.min(p[1], q[1]), w = Math.abs(p[0] - q[0]), h = Math.abs(p[1] - q[1]);
+    ctx.fillStyle = dark ? "rgba(0,0,0,.55)" : "rgba(255,255,255,.6)";
+    ctx.fillRect(0, 0, cw, y); ctx.fillRect(0, y + h, cw, ch - y - h); ctx.fillRect(0, y, x, h); ctx.fillRect(x + w, y, cw - x - w, h);
+    ctx.strokeStyle = "#ff8a00"; ctx.lineWidth = 2; ctx.setLineDash([8, 5]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+    const label = (Math.abs(cropBox.a[0] - cropBox.b[0])).toFixed(2) + " × " + (Math.abs(cropBox.a[1] - cropBox.b[1])).toFixed(2) + " m";
+    ctx.font = "bold 13px sans-serif"; ctx.fillStyle = "#ff8a00"; ctx.fillText(label, x + 6, Math.max(14, y - 6));
+  }
   // measure
   ctx.fillStyle = "#ff8a00"; ctx.strokeStyle = "#ff8a00"; ctx.lineWidth = 2;
   const pts = points.map(p => toScreen(p, r));
@@ -185,20 +204,37 @@ function draw() {
     ctx.fillRect(mx - tw / 2 - 6, my - 11, tw + 12, 22); ctx.fillStyle = "#fff"; ctx.fillText(label, mx - tw / 2, my + 4.5);
   }
   const info = SurwayEngine.LAYERS.find(l => l.id === layer);
-  $("caption").textContent = measuring ? "Click two points to measure between them." : info.title + ". Drag to pan, scroll to zoom.";
+  $("caption").textContent = cropping ? "Drag a box round the part of the scan to keep, then press Apply crop." : measuring ? "Click two points to measure between them." : info.title + ". Drag to pan, scroll to zoom.";
 }
 function fit() { zoom = 1; pan = { x: 0, y: 0 }; draw(); }
 $("fit").onclick = fit;
-$("measure").onclick = () => { measuring = !measuring; points = []; $("measure").classList.toggle("on", measuring); canvas.classList.toggle("measure", measuring); draw(); };
+function setCropping(on) {
+  cropping = on; if (!on) cropBox = null;
+  $("crop").classList.toggle("on", on); $("crop").textContent = on ? "Cancel crop" : "Crop";
+  $("cropApply").hidden = !(on && cropBox);
+  canvas.classList.toggle("measure", on || measuring);
+}
+$("crop").onclick = () => { if (!plan) return; if (measuring) $("measure").click(); setCropping(!cropping); draw(); };
+$("cropApply").onclick = () => {
+  if (!cropBox) return;
+  const cut = SurwayEngine.crop(cloudNow, plan, cropBox, { yUp: $("yup").checked });
+  if (cut.n < 2000) { setStatus("That box holds too few points. Draw a bigger one.", true); return; }
+  load(cut, baseName + ".x", true);
+};
+$("cropReset").onclick = () => { if (fullCloud) load(fullCloud, baseName + ".x"); };
+$("measure").onclick = () => { if (cropping) setCropping(false); measuring = !measuring; points = []; $("measure").classList.toggle("on", measuring); canvas.classList.toggle("measure", measuring); draw(); };
 new ResizeObserver(draw).observe(canvas);
 
 // Pan, zoom, measure
 let dragging = null, moved = false;
-canvas.addEventListener("pointerdown", e => { dragging = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y }; moved = false; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerdown", e => {
+  if (cropping && plan) { const b = canvas.getBoundingClientRect(), p = toPlan(e.clientX - b.left, e.clientY - b.top, rect()); cropBox = { a: p, b: p }; }
+  dragging = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y }; moved = false; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener("pointermove", e => {
   if (!dragging) return;
   if (Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) > 4) moved = true;
-  if (moved) { pan = { x: dragging.px + e.clientX - dragging.x, y: dragging.py + e.clientY - dragging.y }; draw(); }
+  if (moved && cropping) { const b = canvas.getBoundingClientRect(); cropBox.b = toPlan(e.clientX - b.left, e.clientY - b.top, rect()); draw(); }
+  else if (moved) { pan = { x: dragging.px + e.clientX - dragging.x, y: dragging.py + e.clientY - dragging.y }; draw(); }
 });
 canvas.addEventListener("pointerup", e => {
   if (dragging && !moved && measuring && plan) {
@@ -206,6 +242,10 @@ canvas.addEventListener("pointerup", e => {
     if (points.length >= 2) points = [];
     points.push(toPlan(e.clientX - b.left, e.clientY - b.top, rect()));
     draw();
+  }
+  if (cropping) {
+    if (cropBox && (Math.abs(cropBox.a[0] - cropBox.b[0]) < 0.2 || Math.abs(cropBox.a[1] - cropBox.b[1]) < 0.2)) cropBox = null;
+    $("cropApply").hidden = !cropBox; draw();
   }
   dragging = null;
 });
@@ -247,9 +287,11 @@ $("png").onclick = () => {
 function xraySheet() {
   const m = 60, c = document.createElement("canvas"); c.width = plan.w + 2 * m; c.height = plan.h + 2 * m + 30;
   const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
-  g.drawImage(bitmap("site"), m, m);
+  const which = XRAYS.includes(layer) ? layer : "site", kind = SurwayEngine.LAYERS.find(l => l.id === which).sheet;
+  g.drawImage(bitmap(which), m, m);
   g.fillStyle = "#fff"; g.font = "600 20px 'Segoe UI', Arial, sans-serif"; g.textBaseline = "middle";
-  g.fillText(baseName + " - x-ray site plan (LiDAR, top-down, " + Math.round(plan.res * 1000) + " mm/px)", m - 18, 34);
+  g.fillText(baseName + " - " + kind + " (LiDAR, top-down, " + Math.round(plan.res * 1000) + " mm/px)", m - 18, 34);
+  c.kind = kind;
   // Scale bar in four blocks, alternately filled and outlined.
   const span = plan.w * plan.res, total = span > 40 ? 10 : span > 16 ? 4 : 2, part = total / 4 / plan.res;
   const x0 = m - 18, y0 = c.height - 44;
@@ -260,7 +302,7 @@ function xraySheet() {
   g.fillText(total + " m", x0 + 4 * part, y0 + 12);
   return c;
 }
-$("xrayPng").onclick = () => mayDownload() && xraySheet().toBlob(b => save(b, baseName + " - x-ray site plan.png"), "image/png");
+$("xrayPng").onclick = () => { if (!mayDownload()) return; const c = xraySheet(); c.toBlob(b => save(b, baseName + " - " + c.kind + ".png"), "image/png"); };
 $("dxf").onclick = () => mayDownload() && save(new Blob([SurwayEngine.dxf(plan)], { type: "application/dxf" }), baseName + " - scan trace.dxf");
 // ---------- 3D viewer (SuperSplat, running from this site) ----------
 function splatBlob() { return new Blob([SurwayEngine.splatPLY(cloudNow, { yUp: $("yup").checked })], { type: "application/octet-stream" }); }
